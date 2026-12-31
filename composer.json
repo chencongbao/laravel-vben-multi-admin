@@ -1,0 +1,18 @@
+{
+    "name": "chencongbao/laravel-vben-multi-admin",
+    "description": "Isolated Laravel panels with an optional Vben starter",
+    "type": "library",
+    "require": {
+        "php": "~8.5.0",
+        "laravel/framework": "^13.0",
+        "laravel/sanctum": "^4.3"
+    },
+    "require-dev": {
+        "orchestra/testbench": "^11.0",
+        "phpunit/phpunit": "^12.5"
+    },
+    "autoload": {"psr-4": {"Chencongbao\\LaravelVbenMultiAdmin\\": "src/"}},
+    "autoload-dev": {"psr-4": {"MultiAdminTests\\": "tests/"}},
+    "extra": {"laravel": {"providers": ["Chencongbao\\LaravelVbenMultiAdmin\\MultiAdminServiceProvider"]}},
+    "archive": {"exclude": ["/frontend", "/tests"]}
+}

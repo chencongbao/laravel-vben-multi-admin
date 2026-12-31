@@ -1,0 +1,8 @@
+/vendor/
+/composer.lock
+.phpunit*cache*
+node_modules/
+dist/
+*.log
+.env
+/examples/.preview.sqlite*

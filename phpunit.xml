@@ -1,0 +1,4 @@
+<phpunit bootstrap="vendor/autoload.php" colors="true" cacheDirectory=".phpunit.cache">
+<testsuites><testsuite name="Panel"><directory>tests</directory></testsuite></testsuites>
+<php><env name="APP_ENV" value="testing"/><env name="DB_CONNECTION" value="testing" force="true"/><env name="CACHE_STORE" value="array" force="true"/></php>
+</phpunit>

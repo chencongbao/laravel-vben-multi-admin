@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import { preferences } from "@vben/preferences";
 import { loginName } from "./loginLocale";
 import { $t } from "@vben/locales";
-import { BasicLayout, UserDropdown } from "@vben/layouts";
+import { AuthenticationColorToggle, BasicLayout, UserDropdown } from "@vben/layouts";
 import { Alert, message } from "ant-design-vue";
 import { logo } from "./panel";
 import { username, me, logout, error, lockScreen } from "./session";
@@ -18,8 +19,11 @@ async function lock() {
 </script>
 <template>
     <BasicLayout v-if="me" @click-logo="router.push(home)" @clear-preferences-and-logout="logout">
+        <template #header-right-115>
+            <AuthenticationColorToggle v-if="!preferences.app.isMobile" class="mr-1 rounded-3xl hover:bg-accent" />
+        </template>
         <template #user-dropdown>
-            <div class="flex items-center gap-1 mr-1">
+            <div v-if="!preferences.app.isMobile" class="flex items-center gap-1 mr-1">
                 <button
                     type="button"
                     class="tool"

@@ -2,6 +2,7 @@
 
 namespace Chencongbao\LaravelVbenMultiAdmin\Security;
 
+use Chencongbao\LaravelVbenMultiAdmin\Models;
 use Chencongbao\LaravelVbenMultiAdmin\Messages;
 use Chencongbao\LaravelVbenMultiAdmin\Contracts\AccountDirectory;
 use Chencongbao\LaravelVbenMultiAdmin\Contracts\BoundEmailDirectory;
@@ -33,7 +34,7 @@ final class MailCenter
 
     public static function status(string $scope, string $account): array
     {
-        $row = DB::table('vma_mailboxes')->where(compact('scope', 'account'))->first();
+        $row = Models\Mailbox::query()->toBase()->where(compact('scope', 'account'))->first();
 
         return ['email' => self::mask($row->verified ?? null), 'pending' => ($row->expires ?? 0) > now()->timestamp ? self::mask($row->pending) : null, 'verified_at' => $row->verified_at ?? null];
     }
@@ -81,6 +82,9 @@ final class MailCenter
             $factor->reauthenticate($identity, $data);
         }
         if ($action === 'edit') {
+            $details['before'] = array_intersect_key($config ?? [], array_flip(['port', 'enabled']));
+            $details['after'] = array_intersect_key($data, array_flip(['port', 'enabled']));
+            $details['changed'] = array_values(array_filter(['host','username','from','name'], fn ($field) => ($config[$field] ?? null) !== $data[$field]));
             PanelMailer::save($scope, $data);
             $details['enabled'] = $data['enabled'];
             $details['credential_changed'] = ! empty($data['secret']);
@@ -89,7 +93,7 @@ final class MailCenter
                 throw new Denied('smtp_unavailable', 409);
             }
             $key = compact('scope', 'account');
-            $row = DB::table('vma_mailboxes')->where($key)->lockForUpdate()->first();
+            $row = Models\Mailbox::query()->toBase()->where($key)->lockForUpdate()->first();
             if ($action === 'verify') {
                 if (! $row || ! $row->pending || $row->expires <= now()->timestamp || ! hash_equals($row->digest, self::lookup($scope, $account.':'.$data['code']))) {
                     throw new Denied('invalid_email_code', 422);
@@ -99,7 +103,7 @@ final class MailCenter
                     throw new Denied('invalid_email_code', 422);
                 }
                 $lookup = self::lookup($ctx->panel, $email);
-                if (DB::table('vma_mailboxes')->where('lookup', $lookup)->exists()) {
+                if (Models\Mailbox::query()->toBase()->where('lookup', $lookup)->exists()) {
                     throw new Denied('email_unavailable', 422);
                 }
                 $member = $identity->recoveryById($account, (int) $details['user_type']);
@@ -107,8 +111,8 @@ final class MailCenter
                     throw new Denied('invalid_member');
                 }
                 $principal = hash('sha256', json_encode([$ctx->panel, $ctx->subject, $member->getMorphClass(), (string) $member->getKey()], JSON_THROW_ON_ERROR));
-                DB::table('vma_recovery')->where('principal', $principal)->delete();
-                DB::table('vma_mailboxes')->where($key)->update(['lookup' => $lookup, 'verified' => $row->pending, 'verified_at' => now()->utc(), 'pending' => null, 'expires' => null, 'digest' => null]);
+                Models\Recovery::query()->toBase()->where('principal', $principal)->delete();
+                Models\Mailbox::query()->toBase()->where($key)->update(['lookup' => $lookup, 'verified' => $row->pending, 'verified_at' => now()->utc(), 'pending' => null, 'expires' => null, 'digest' => null]);
             } else {
                 if (! RateLimiter::attempt('vma:mail:'.$scope.':'.$ctx->account, 10, fn () => true, 600) || ! RateLimiter::attempt('vma:recipient:'.self::lookup($ctx->panel, $data['email']), 1, fn () => true, 60)) {
                     throw new Denied('rate_limited', 429);
@@ -118,7 +122,7 @@ final class MailCenter
                         throw new Denied('owner_only');
                     }
                     $code = (string) random_int(10000000, 99999999);
-                    DB::table('vma_mailboxes')->updateOrInsert($key, ['pending' => Crypt::encryptString($data['email']), 'expires' => now()->addMinutes(10)->timestamp, 'digest' => self::lookup($scope, $account.':'.$code)]);
+                    Models\Mailbox::query()->toBase()->updateOrInsert($key, ['pending' => Crypt::encryptString($data['email']), 'expires' => now()->addMinutes(10)->timestamp, 'digest' => self::lookup($scope, $account.':'.$code)]);
                     $title = Messages::get('verifyTitle');
                     $body = Messages::get('verifyBody',['code'=>$code]);
                 } else {

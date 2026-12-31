@@ -21,6 +21,8 @@ final class PreviewAccount extends User
 {
     use HasApiTokens;
 
+    public const AUDIT_FIELDS = ['username', 'label', 'active', 'created'];
+
     public $timestamps = false;
 
     protected $hidden = ['password'];

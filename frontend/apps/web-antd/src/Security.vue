@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { me, locked } from "./session";
+import RecordId from "./components/list/RecordId.vue";
+const recordId = ref("");
+import { locked, me } from "./session";
 import { $t, $te } from "@vben/locales";
 import Drawer from "./PanelDrawer.vue";
 import { ListField, ListPage, ListTable, exportCurrentPage } from "./components/list";
@@ -11,6 +13,10 @@ type Tab = "security" | "devices" | "login" | "operation";
 type Factor = { enabled: boolean; required: boolean; revision: number };
 type Pending = { qr: string; challenge: string; expires_in: number };
 type Row = {
+    description?: string;
+    table_label?: string;
+    changes?: { field: string; before: string; after: string }[];
+    timeline?: { id: number; created_at: string; description: string }[];
     id?: string;
     trace?: string;
     panel?: string;
@@ -53,6 +59,7 @@ const factor = ref<Factor>(),
     message = ref(""),
     selected = ref<Row>(),
     reason = ref("unused");
+const rootOnly = ref("");
 const blocked = ref(false);
 const items = ref<Row[]>([]),
     page = ref(1),
@@ -132,6 +139,7 @@ const columns = computed(() =>
                   : []),
               { title: $t("business.username"), key: "loginName", width: 130 },
               { title: $t("business.accountID"), key: "actor", width: 94 },
+              { title: $t("business.activityDescription"), dataIndex: "description", width: 365 },
               { title: $t("business.request"), key: "request" },
               { title: $t("business.result"), key: "status" },
               { title: $t("business.network"), dataIndex: "ip" },
@@ -207,7 +215,10 @@ function search() {
     if (busy.value) return;
     void run(async () => {
         const params = new URLSearchParams();
+        if (recordId.value.trim()) params.set("id", recordId.value.trim());
         if (!device.value) {
+            if (rootOnly.value && !props.source && me.value?.super_admin)
+                params.set("root_only", "1");
             if (props.source) params.set("source", props.source);
             if (days.value === 0) {
                 if (!from.value || !to.value || from.value > to.value)
@@ -230,6 +241,8 @@ function search() {
     });
 }
 function reset() {
+    rootOnly.value = "";
+    recordId.value = "";
     days.value = 7;
     loginName.value =
         ip.value =
@@ -260,6 +273,7 @@ async function download() {
             username: $t("business.username"),
             account: $t("business.accountID"),
             method: $t("business.httpMethod"),
+            description: $t("business.activityDescription"),
             endpoint: $t("business.request"),
             status: $t("business.result"),
             reason: $t("business.statusReason"),
@@ -322,6 +336,7 @@ function view(row: Row) {
                 props.tab +
                 "?" +
                 (props.source ? "source=" + encodeURIComponent(props.source) + "&" : "") +
+                (new URLSearchParams(applied.value).has("root_only") ? "root_only=1&" : "") +
                 "trace=" +
                 encodeURIComponent(row.trace ?? ""),
         );
@@ -412,12 +427,6 @@ function view(row: Row) {
         <template v-else>
             <ListPage
                 :title="device ? names[tab] : $t(logTitle || 'menu.' + tab)"
-                :description="
-                    device
-                        ? (allDevices ? $t('business.organization') : $t('business.myAccount')) +
-                          $t('business.activeSessionsDeviceNamesComeFrom')
-                        : $t('business.authorizedLogs')
-                "
                 :busy="busy"
                 :page="page"
                 :page-size="size"
@@ -432,85 +441,103 @@ function view(row: Row) {
                 @change="paginate"
                 @reset="reset"
             >
-                <template v-if="!device" #header
-                    ><Tag color="blue">{{ source || me?.panel }}</Tag></template
-                >
-                <template v-if="!device" #filters>
-                    <ListField :label="$t('business.username')"
-                        ><Input
-                            v-model:value="loginName"
-                            allow-clear
-                            :placeholder="$t('business.username')"
-                            :maxlength="128"
-                    /></ListField>
-                    <ListField :label="$t('business.result')"
-                        ><Select v-model:value="result" :options="statuses"
-                    /></ListField>
-                    <ListField :label="$t('business.period')">
-                        <Select
-                            v-model:value="days"
-                            :options="
-                                [1, 7, 30, 0].map((n) => ({
-                                    value: n,
-                                    label:
-                                        n === 0
-                                            ? $t('business.customDates')
-                                            : n === 1
-                                              ? $t('business.lastDay')
-                                              : $t('business.last') + n + $t('business.days'),
-                                }))
-                            "
-                        />
-                    </ListField>
-                    <template v-if="days === 0">
-                        <ListField :label="$t('business.startDate')" wide
+                <template #filters
+                    ><RecordId v-model="recordId" /><template v-if="!device">
+                        <ListField :label="$t('business.username')"
                             ><Input
-                                type="datetime-local"
-                                required
-                                v-model:value="from"
-                                :max="utcNow()"
-                        /></ListField>
-                        <ListField :label="$t('business.endDate')" wide
-                            ><Input
-                                type="datetime-local"
-                                required
-                                v-model:value="to"
-                                :min="from"
-                                :max="utcNow()"
-                        /></ListField>
-                    </template>
-                    <Button type="link" :aria-expanded="more" @click="more = !more">{{
-                        $t(more ? "business.lessFilters" : "business.moreFilters")
-                    }}</Button>
-                    <template v-if="more">
-                        <ListField :label="$t('business.sourceIp')"
-                            ><Input v-model:value="ip" allow-clear :maxlength="45"
-                        /></ListField>
-                        <ListField :label="$t('business.httpMethod')"
-                            ><Select
-                                v-model:value="method"
-                                :options="[
-                                    { value: '', label: $t('business.allMethods') },
-                                    { value: 'GET', label: 'GET' },
-                                    { value: 'POST', label: 'POST' },
-                                ]"
-                        /></ListField>
-                        <ListField :label="$t('business.request')" wide
-                            ><Input
-                                v-model:value="endpoint"
+                                v-model:value="loginName"
                                 allow-clear
-                                :placeholder="$t('business.exactEndpoint')"
-                                :maxlength="150"
+                                :placeholder="$t('business.username')"
+                                :maxlength="128"
                         /></ListField>
-                        <ListField :label="$t('business.accountID')"
-                            ><Input v-model:value="account" allow-clear :maxlength="100"
+                        <ListField
+                            v-if="me?.super_admin && !source"
+                            wide
+                            :label="$t('business.logRange')"
+                        >
+                            <Select
+                                v-model:value="rootOnly"
+                                :options="[
+                                    { value: '', label: $t('business.visibleLogs') },
+                                    { value: '1', label: $t('business.rootLogs') },
+                                ]"
+                            />
+                        </ListField>
+                        <ListField :label="$t('business.result')"
+                            ><Select v-model:value="result" :options="statuses"
                         /></ListField>
-                        <ListField :label="$t('business.requestID')" wide
-                            ><Input v-model:value="trace" allow-clear :maxlength="36"
-                        /></ListField>
-                    </template>
-                </template>
-                <ListTable
+                        <ListField :label="$t('business.period')">
+                            <Select
+                                v-model:value="days"
+                                :options="
+                                    [1, 7, 30, 0].map((n) => ({
+                                        value: n,
+                                        label:
+                                            n === 0
+                                                ? $t('business.customDates')
+                                                : n === 1
+                                                  ? $t('business.lastDay')
+                                                  : $t('business.last') + n + $t('business.days'),
+                                    }))
+                                "
+                            />
+                        </ListField>
+                        <template v-if="days === 0">
+                            <ListField :label="$t('business.startDate')" wide
+                                ><Input
+                                    type="datetime-local"
+                                    required
+                                    v-model:value="from"
+                                    :max="utcNow()"
+                            /></ListField>
+                            <ListField :label="$t('business.endDate')" wide
+                                ><Input
+                                    type="datetime-local"
+                                    required
+                                    v-model:value="to"
+                                    :min="from"
+                                    :max="utcNow()"
+                            /></ListField>
+                        </template>
+                        <Button type="link" :aria-expanded="more" @click="more = !more">{{
+                            $t(more ? "business.lessFilters" : "business.moreFilters")
+                        }}</Button>
+                        <template v-if="more">
+                            <ListField :label="$t('business.sourceIp')"
+                                ><Input v-model:value="ip" allow-clear :maxlength="45"
+                            /></ListField>
+                            <ListField :label="$t('business.httpMethod')"
+                                ><Select
+                                    v-model:value="method"
+                                    :options="[
+                                        { value: '', label: $t('business.allMethods') },
+                                        { value: 'GET', label: 'GET' },
+                                        { value: 'POST', label: 'POST' },
+                                    ]"
+                            /></ListField>
+                            <ListField :label="$t('business.request')" wide
+                                ><Input
+                                    v-model:value="endpoint"
+                                    allow-clear
+                                    :placeholder="$t('business.exactEndpoint')"
+                                    :maxlength="150"
+                            /></ListField>
+                            <ListField :label="$t('business.accountID')"
+                                ><Input v-model:value="account" allow-clear :maxlength="100"
+                            /></ListField>
+                            <ListField :label="$t('business.requestID')" wide
+                                ><Input v-model:value="trace" allow-clear :maxlength="36"
+                            /></ListField>
+                        </template>
+                    </template> </template
+                ><ListTable
+                    :page-key="
+                        device
+                            ? allDevices
+                                ? 'devices'
+                                : 'profile.devices'
+                            : 'audit.' + (source || me?.panel) + '.' + tab
+                    "
                     :columns="columns"
                     :row-key="device ? 'id' : 'trace'"
                     :data-source="items"
@@ -619,6 +646,45 @@ function view(row: Row) {
                         </form>
                     </template>
                     <dl v-else>
+                        <dt>{{ $t("business.activityDescription") }}</dt>
+                        <dd>
+                            <strong>{{ selected.description }}</strong>
+                        </dd>
+                        <dt>{{ $t("business.activityTable") }}</dt>
+                        <dd>{{ selected.table_label }}</dd>
+                        <template v-if="selected.changes?.length">
+                            <dt>{{ $t("business.activityDiff") }}</dt>
+                            <dd>
+                                <table class="audit-diff">
+                                    <thead>
+                                        <tr>
+                                            <th>{{ $t("business.activityField") }}</th>
+                                            <th>{{ $t("business.before") }}</th>
+                                            <th>{{ $t("business.after") }}</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr v-for="change in selected.changes" :key="change.field">
+                                            <th scope="row">{{ change.field }}</th>
+                                            <td>{{ change.before }}</td>
+                                            <td>{{ change.after }}</td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </dd>
+                        </template>
+                        <dt>{{ $t("business.activityHistory") }}</dt>
+                        <dd>
+                            <ol v-if="selected.timeline?.length" class="audit-history">
+                                <li v-for="entry in selected.timeline" :key="entry.id">
+                                    <small class="text-muted-foreground"
+                                        >#{{ entry.id }} · {{ entry.created_at }} UTC</small
+                                    >
+                                    <div>{{ entry.description }}</div>
+                                </li>
+                            </ol>
+                            <span v-else>{{ $t("business.noHistory") }}</span>
+                        </dd>
                         <dt>
                             {{ $t("business.logSource") }} / {{ $t("business.logOrganization") }}
                         </dt>
@@ -656,6 +722,27 @@ function view(row: Row) {
     </section>
 </template>
 <style scoped>
+.audit-diff {
+    width: 100%;
+    table-layout: fixed;
+    text-align: left;
+}
+.audit-diff :is(th, td) {
+    padding: 8px;
+    border: 1px solid hsl(var(--border));
+    overflow-wrap: anywhere;
+}
+.audit-diff td:first-of-type {
+    background: rgb(239 68 68 / 10%);
+}
+.audit-diff td:last-child {
+    background: rgb(16 185 129 / 12%);
+}
+.audit-history li {
+    border-left: 2px solid hsl(var(--primary));
+    padding-left: 12px;
+    margin: 10px 0;
+}
 .security {
     background: hsl(var(--card));
     padding: 26px;

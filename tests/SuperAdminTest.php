@@ -302,4 +302,57 @@ final class SuperAdminTest extends TestCase
         $this->getJson($logs.'page=1')->assertOk()->assertJsonPath('can_export', false);
         $this->getJson($logs.'export_ids='.$trace)->assertForbidden();
     }
+
+    public function test_root_visibility_applies_before_totals_trace_export_and_object_history(): void
+    {
+        $login = '/api/admin/login';
+        $root = $this->postJson($login, ['username'=>'cmsadmin','password'=>'test-super'])->assertOk()->json('token');
+        $role = DB::table('vma_user_roles')->where('account','2')->value('role_id');
+        foreach (['login','operation'] as $type) {
+            DB::table('vma_role_permissions')->insertOrIgnore(['role_id'=>$role,'permission'=>'admin.audit.admin.'.$type]);
+        }
+        DB::table('preview_accounts')->where('id',2)->update(['password'=>password_hash('test-second',PASSWORD_DEFAULT)]);
+        $normal = $this->postJson($login,['username'=>'admin','password'=>'test-second'])->assertOk()->json('token');
+        $this->postJson($login,['username'=>'cmsadmin','password'=>'bad'])->assertUnauthorized();
+        $base='/api/admin/logs/';
+        $this->withToken($root)->getJson($base.'login?root_only=1')->assertOk()->assertJsonPath('total',2);
+        $trace=DB::table('vma_events')->where('account','1')->value('trace');
+        $this->withToken($normal)->getJson($base.'login?trace='.$trace)->assertOk()->assertJsonPath('total',0);
+        $this->getJson($base.'login?username=cmsadmin')->assertJsonPath('total',0);
+        $this->getJson($base.'login?root_only=1')->assertForbidden();
+        $this->getJson($base.'login?export_ids='.$trace)->assertForbidden();
+        $this->getJson($base.'login')->assertJsonPath('total',1);
+        foreach (['1','2','2'] as $account) {
+            $event=['panel'=>'admin','subject'=>'preview-admin','account'=>$account,'username'=>$account==='1'?'cmsadmin':'admin',
+                'trace'=>(string) Str::uuid(),'endpoint'=>'manage/roles/edit','method'=>'POST'];
+            app(\Chencongbao\LaravelVbenMultiAdmin\Logging\ActivityLogService::class)->record($event,
+                ['target'=>31,'before'=>['active'=>true],'after'=>['active'=>false,'password'=>'hidden-marker']],hrtime(true),200,'ok');
+        }
+        $row=DB::table('vma_events')->latest('id')->first();
+        $this->assertSame('manage.roles.edit',$row->event);
+        $this->assertStringNotContainsString('hidden-marker',$row->details);
+        $url=$base.'operation?trace='.$row->trace;
+        $this->getJson($url,['Accept-Language'=>'zh-CN'])->assertOk()->assertJsonCount(1,'items.0.timeline')
+            ->assertJsonPath('items.0.table_label','角色')->assertJsonPath('items.0.changes.0.field','启用状态')
+            ->assertJsonPath('items.0.changes.0.after','禁用')->assertJsonMissing(['username'=>'cmsadmin']);
+        $this->withToken($root)->getJson($url,['Accept-Language'=>'en-US'])->assertOk()->assertJsonCount(2,'items.0.timeline')
+            ->assertJsonPath('items.0.changes.0.after','Disabled')->assertJsonPath('items.0.table_label','Roles');
+        $this->getJson($url.'&root_only=1')->assertJsonPath('total',0);
+    }
+
+    public function test_column_settings_do_not_transfer_between_accounts(): void
+    {
+        $login = '/api/admin/login';
+        $root = $this->postJson($login, ['username' => 'cmsadmin', 'password' => 'test-super'])->assertOk()->json('token');
+        DB::table('preview_accounts')->where('id', 2)->update(['password' => password_hash('test-second', PASSWORD_DEFAULT)]);
+        $other = $this->postJson($login, ['username' => 'admin', 'password' => 'test-second'])->assertOk()->json('token');
+        $path = '/api/admin/preferences/columns';
+        $data = ['page_key' => 'profile.devices', 'revision' => 0, 'columns' => [['field' => 'client', 'visible' => true, 'width' => 185]]];
+        $this->withToken($root)->postJson($path.'/save', $data)->assertOk();
+        $this->withToken($other)->getJson($path.'?page_key=profile.devices')->assertJsonCount(0, 'columns');
+        $data['columns'][0]['width'] = 310;
+        $this->postJson($path.'/save', $data)->assertOk();
+        $this->getJson($path.'?page_key=profile.devices')->assertJsonPath('columns.0.width', 310);
+        $this->withToken($root)->getJson($path.'?page_key=profile.devices')->assertJsonPath('columns.0.width', 185);
+    }
 }

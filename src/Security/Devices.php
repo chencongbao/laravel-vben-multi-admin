@@ -2,6 +2,7 @@
 
 namespace Chencongbao\LaravelVbenMultiAdmin\Security;
 
+use Chencongbao\LaravelVbenMultiAdmin\Models;
 use Chencongbao\LaravelVbenMultiAdmin\Management\Denied;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
@@ -35,7 +36,7 @@ final class Devices
             str_contains($ua, 'Edg/') => 'Edge',str_contains($ua, 'Chrome/') => 'Chrome',str_contains($ua, 'Firefox/') => 'Firefox',str_contains($ua, 'Safari/') => 'Safari',default => '客户端'
         };
         $id = (string) Str::uuid();
-        DB::table('vma_devices')->insert(['id' => $id, 'scope' => $this->scope, 'account' => $this->account, 'token_id' => $this->token->getKey(),
+        Models\Device::query()->toBase()->insert(['id' => $id, 'scope' => $this->scope, 'account' => $this->account, 'token_id' => $this->token->getKey(),
             'factor_revision' => $revision, 'client' => $os.' · '.$browser, 'network' => self::mask($r->ip()), 'started' => now()->utc(), 'seen' => now()->utc()]);
 
         return $id;
@@ -43,7 +44,7 @@ final class Devices
 
     public function check(int $revision): string
     {
-        $q = DB::table('vma_devices')->where(['scope' => $this->scope, 'account' => $this->account, 'token_id' => $this->token->getKey(), 'factor_revision' => $revision]);
+        $q = Models\Device::query()->toBase()->where(['scope' => $this->scope, 'account' => $this->account, 'token_id' => $this->token->getKey(), 'factor_revision' => $revision]);
         $row = (clone $q)->first();
         if (! $row || $row->account !== $this->account) {
             throw new Denied('unrecognized_device', 401);
@@ -65,6 +66,9 @@ final class Devices
             $query->where('d.account', $this->account);
         }
         if ($endpoint === 'devices') {
+            if (isset($input['id'])) {
+                $query->where('d.id', $input['id']);
+            }
             $page = (int) ($input['page'] ?? 1);
             $total = (clone $query)->count();
             $items = $query->orderByDesc('d.seen')->orderBy('d.id')->forPage($page, 20)
@@ -87,7 +91,7 @@ final class Devices
         if (Sanctum::$personalAccessTokenModel::whereKey($row->token_id)->delete() !== 1) {
             throw new Denied('device_unavailable');
         }
-        DB::table('vma_devices')->where('id',$input['id'])->delete();
+        Models\Device::query()->toBase()->where('id',$input['id'])->delete();
 
         return ['ok' => true];
     }

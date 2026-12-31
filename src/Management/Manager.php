@@ -2,6 +2,7 @@
 
 namespace Chencongbao\LaravelVbenMultiAdmin\Management;
 
+use Chencongbao\LaravelVbenMultiAdmin\Models;
 use Chencongbao\LaravelVbenMultiAdmin\Contracts\AccountDirectory;
 use Chencongbao\LaravelVbenMultiAdmin\Panel\Context;
 use Chencongbao\LaravelVbenMultiAdmin\Panel\PanelLabels;
@@ -127,6 +128,10 @@ final class Manager
 
             return $result;
         }
+        if ($resource === 'users' && $verb !== 'assign') {
+            $model = $this->directory->members($this->ctx)->getModel();
+            $this->meta['account_fields'] = $model::AUDIT_FIELDS ?? ['active','created'];
+        }
         $target = $data['id'] ?? 'new';
         if (is_string($target) && ! preg_match('~^[a-z0-9_./-]{1,150}$~D', $target)) {
             throw new Denied('invalid_target', 422);
@@ -152,7 +157,7 @@ final class Manager
 
     private function roleQuery()
     {
-        $query = DB::table('vma_roles')->where(['panel' => $this->ctx->panel, 'subject' => $this->ctx->subject]);
+        $query = Models\Role::query()->toBase()->where(['panel' => $this->ctx->panel, 'subject' => $this->ctx->subject]);
         if (DB::connection()->getDriverName() === 'mysql') {
             $query->whereRaw('CAST(panel AS BINARY) = CAST(? AS BINARY) AND CAST(subject AS BINARY) = CAST(? AS BINARY)', [$this->ctx->panel, $this->ctx->subject]);
         }
@@ -176,7 +181,7 @@ final class Manager
         if (! $role->managed || $role->subject !== $this->ctx->subject || $role->panel !== $this->ctx->panel) {
             return false;
         }
-        if (DB::table('vma_user_roles')->where(['role_id' => $role->id, 'account' => $this->ctx->account])->exists()) {
+        if (Models\AccountRole::query()->toBase()->where(['role_id' => $role->id, 'account' => $this->ctx->account])->exists()) {
             return false;
         }
 
@@ -229,6 +234,9 @@ final class Manager
         if (in_array($resource, ['users', 'roles'], true)) {
             $users = $resource === 'users';
             $query = $users ? $this->directory->members($this->ctx) : $this->roleQuery();
+            if (isset($input['id'])) {
+                $query->where('id', $input['id']);
+            }
             if ($active !== null) {
                 $query->where('active', $active);
             }
@@ -272,7 +280,7 @@ final class Manager
                 $items = array_filter($items, fn ($item) => ! $item['reserved'] || in_array($this->ctx->panel.'.'.$item['id'], $this->ctx->permissions, true));
             }
             $size = max(count($items), 1);
-            $items = array_filter($items, fn ($row) => ($active === null || $active === $row['active']) && mb_stripos($row['id'].' '.$row['label'], $q) !== false);
+            $items = array_filter($items, fn ($row) => (! isset($input['id']) || $row['id'] === $input['id']) && ($active === null || $active === $row['active']) && mb_stripos($row['id'].' '.$row['label'], $q) !== false);
             $total = count($items);
             $items = array_values(array_slice($items, ($page - 1) * $size, $size));
             foreach ($items as &$item) {
@@ -292,7 +300,7 @@ final class Manager
                 throw new Denied('invalid_enrollment');
             }
             $this->meta['target'] = $row->getKey();
-            $this->meta['after'] = ['created' => true];
+            $this->meta['after'] = ['created' => true, 'username' => $row->username, 'label' => $row->label];
 
             return;
         }
@@ -300,13 +308,14 @@ final class Manager
         if (! $row || ! $this->userView($row)['editable']) {
             throw new Denied('member_protected');
         }
+        $this->meta['target_name'] = $row->username;
         $current = $this->assigned($row->id);
         foreach ($current as $id) {
             $this->role($id);
         }
         if ($verb === 'edit') {
-            $this->meta['before'] = ['active' => (bool) $row->active, 'label_hash' => hash('sha256', $row->label)];
-            $this->meta['after'] = ['active' => $data['active'], 'label_hash' => hash('sha256', $data['label'])];
+            $this->meta['before'] = ['active' => (bool) $row->active, 'label' => $row->label];
+            $this->meta['after'] = ['active' => $data['active'], 'label' => $data['label']];
             $this->directory->updateMember($this->ctx, $row, $data['label'], $data['active']);
             if (! $data['active']) {
                 $row->tokens()->delete();
@@ -325,9 +334,9 @@ final class Manager
             }
         }
         $this->meta += ['before' => $current, 'after' => $data['roles']];
-        DB::table('vma_user_roles')->where('account', (string) $row->id)->whereIn('role_id', $current)->delete();
+        Models\AccountRole::query()->toBase()->where('account', (string) $row->id)->whereIn('role_id', $current)->delete();
         foreach ($data['roles'] as $id) {
-            DB::table('vma_user_roles')->insert(['account' => (string) $row->id, 'role_id' => $id]);
+            Models\AccountRole::query()->toBase()->insert(['account' => (string) $row->id, 'role_id' => $id]);
         }
         $row->tokens()->delete();
     }
@@ -343,8 +352,8 @@ final class Manager
             if ($this->roleQuery()->where('code', $data['code'])->exists()) {
                 throw new Denied('duplicate_role', 409);
             }
-            $this->meta['target'] = DB::table('vma_roles')->insertGetId(['panel' => $this->ctx->panel, 'subject' => $this->ctx->subject, 'code' => $data['code'], 'label' => $data['label'], 'managed' => true]);
-            $this->meta['after'] = ['code' => $data['code']];
+            $this->meta['target'] = Models\Role::query()->toBase()->insertGetId(['panel' => $this->ctx->panel, 'subject' => $this->ctx->subject, 'code' => $data['code'], 'label' => $data['label'], 'managed' => true]);
+            $this->meta['after'] = ['code' => $data['code'], 'label' => $data['label']];
 
             return;
         }
@@ -353,6 +362,7 @@ final class Manager
             if (! $this->superAdmin || ! $row || array_diff($data['permissions'], array_keys(Catalog::logGrants($this->panel['log_sources'] ?? [])))) {
                 throw new Denied('log_grant_denied');
             }
+            $this->meta['target_name'] = $row->label ?? $row->code;
             $keys = array_map(fn ($key) => 'admin.'.$key, $data['permissions']);
             $this->meta += ['before' => array_values(array_intersect($this->roleKeys($row->id), $this->logKeys())), 'after' => $keys];
             DB::table('vma_role_permissions')->where('role_id', $row->id)->whereIn('permission', $this->logKeys())->delete();
@@ -363,6 +373,7 @@ final class Manager
             return;
         }
         $row = $this->role($data['id']);
+        $this->meta['target_name'] = $row->label ?? $row->code;
         if ($verb === 'edit') {
             $this->meta['before'] = ['label' => $row->label, 'active' => (bool) $row->active];
             $this->meta['after'] = ['label' => $data['label'], 'active' => $data['active']];
@@ -419,7 +430,7 @@ final class Manager
             $this->meta['before']['order'] = $siblings;
             foreach ($data['order'] as $position => $code) {
                 if ($this->remote !== null) {
-                    DB::table('vma_menus')->where(['panel_id' => $this->remote, 'code' => $code])->update(['position' => $position, 'customized' => true]);
+                    Models\Menu::query()->toBase()->where(['panel_id' => $this->remote, 'code' => $code])->update(['position' => $position, 'customized' => true]);
                 } else {
                     $menu = $this->panel['catalog']['menus'][$code];
                     DB::table('vma_settings')->updateOrInsert(['scope' => $this->scope, 'resource' => 'menus', 'item' => $code],

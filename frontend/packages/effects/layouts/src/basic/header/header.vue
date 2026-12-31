@@ -86,7 +86,7 @@ const rightSlots = computed(() => {
     });
   }
   // 全屏
-  if (preferences.widget.fullscreen) {
+  if (preferences.widget.fullscreen && !preferences.app.isMobile) {
     list.push({
       index: REFERENCE_VALUE + 50,
       name: 'fullscreen',

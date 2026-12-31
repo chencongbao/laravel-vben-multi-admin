@@ -5,9 +5,12 @@ namespace MultiAdminTests;
 use Chencongbao\LaravelVbenMultiAdmin\MultiAdminServiceProvider;
 use Chencongbao\LaravelVbenMultiAdmin\Panel\Registry;
 use Chencongbao\LaravelVbenMultiAdmin\Security\LoginCaptcha;
+use Chencongbao\LaravelVbenMultiAdmin\Security\LoginPolicy;
 use Chencongbao\Tianai\Captcha;
-use Composer\Autoload\ClassLoader;
+use Chencongbao\Tianai\CaptchaServiceProvider;
 use Illuminate\Http\Request;
+use Illuminate\Routing\Router;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Laravel\Sanctum\SanctumServiceProvider;
 use MultiAdminExample\Directory;
@@ -19,7 +22,7 @@ final class LoginPolicyTest extends TestCase
 {
     protected function getPackageProviders($app)
     {
-        return [SanctumServiceProvider::class, MultiAdminServiceProvider::class];
+        return [SanctumServiceProvider::class, CaptchaServiceProvider::class, MultiAdminServiceProvider::class];
     }
 
     protected function defineEnvironment($app)
@@ -36,14 +39,6 @@ final class LoginPolicyTest extends TestCase
         $this->assertSame(':memory:', DB::connection()->getDatabaseName());
         $this->loadMigrationsFrom(__DIR__.'/../vendor/laravel/sanctum/database/migrations');
         $this->loadMigrationsFrom(__DIR__.'/../database/migrations');
-        if (! class_exists(Captcha::class)) {
-            if (! is_file(__DIR__.'/../../tianai-captcha-php/src/Captcha.php')) {
-                $this->markTestSkipped('Install Tianai for integration tests');
-            }
-            $loader = new ClassLoader;
-            $loader->register();
-            $loader->addPsr4('Chencongbao\\Tianai\\', __DIR__.'/../../tianai-captcha-php/src');
-        }
         Directory::seed(rootHash: password_hash('test-super', PASSWORD_DEFAULT));
         config(['app.key' => 'base64:'.base64_encode(random_bytes(32))]);
         $this->app->instance(LoginCaptcha::class, new class extends LoginCaptcha
@@ -55,6 +50,46 @@ final class LoginPolicyTest extends TestCase
         });
         $token = $this->postJson('/api/admin/login', ['username' => 'cmsadmin', 'password' => 'test-super', 'captcha_token' => str_repeat('a', 48)])->assertOk()->json('token');
         $this->withToken($token);
+    }
+
+    public function test_only_panel_routes_are_registered_and_standalone_routes_are_optional(): void
+    {
+        $this->assertFalse(config('tianai.routes_enabled'));
+        $this->assertInstanceOf(Captcha::class, app(Captcha::class));
+        foreach (['gen', 'check'] as $step) {
+            $this->postJson('/captcha/'.$step, [])->assertNotFound();
+            $this->assertFalse(app('router')->has('tianai.'.$step));
+            $this->assertTrue(app('router')->has('multi.admin.captcha.'.$step));
+        }
+        $this->get('/api/admin/captcha/client')->assertOk();
+        $this->postJson('/api/unknown/captcha/gen', [])->assertNotFound();
+        $router = new Router(app('events'), app());
+        $provider = new CaptchaServiceProvider(app());
+        $provider->boot($router);
+        $this->assertCount(0, $router->getRoutes());
+        $defaults = require dirname((new \ReflectionClass(Captcha::class))->getFileName(), 2).'/config/tianai.php';
+        config(['tianai.routes_enabled' => $defaults['routes_enabled']]);
+        $provider->boot($router);
+        $this->assertCount(2, $router->getRoutes());
+    }
+
+    public function test_panel_scope_rejects_foreign_challenges_and_preserves_the_original(): void
+    {
+        $admin = app(Registry::class)->get('admin');
+        $policy = LoginPolicy::read($admin);
+        $request = Request::create('/', 'POST');
+        $challenge = LoginCaptcha::run($request, $admin, $policy, [], 'login')['data'];
+        $body = ['id' => $challenge['id'], 'data' => []];
+        $scope = LoginPolicy::scope('admin').':login:'.$policy['version'].':';
+        $key = 'tac:'.$scope.'challenge:'.$challenge['id'];
+        $this->assertTrue(Cache::has($key));
+        $this->assertFalse(Cache::has('tac:challenge:'.$challenge['id']));
+        foreach ([[['id' => 'shop'] + $admin, $policy, 'login'], [$admin, ['version' => 'new'] + $policy, 'login'], [$admin, $policy, 'preview:1']] as [$panel,$rules,$purpose]) {
+            $this->assertSame(4001, LoginCaptcha::run($request, $panel, $rules, $body, $purpose)['code']);
+            $this->assertTrue(Cache::has($key));
+        }
+        $this->assertSame(4001, LoginCaptcha::run($request, $admin, $policy, $body, 'login')['code']);
+        $this->assertFalse(Cache::has($key));
     }
 
     public function test_unprivileged_and_wrong_subject_cannot_manage_login(): void

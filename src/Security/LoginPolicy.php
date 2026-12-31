@@ -2,12 +2,12 @@
 
 namespace Chencongbao\LaravelVbenMultiAdmin\Security;
 
+use Chencongbao\LaravelVbenMultiAdmin\Models;
 use Chencongbao\LaravelVbenMultiAdmin\Contracts\IdentityProvider;
 use Chencongbao\LaravelVbenMultiAdmin\Management\Catalog;
 use Chencongbao\LaravelVbenMultiAdmin\Management\Denied;
 use Chencongbao\LaravelVbenMultiAdmin\Panel\Context;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 
@@ -32,7 +32,7 @@ final class LoginPolicy
 
     public static function read(array $p): array
     {
-        $row = DB::table('vma_login_policies')->where('scope', self::scope($p['id']))->first();
+        $row = Models\LoginPolicy::query()->toBase()->where('scope', self::scope($p['id']))->first();
         $policy = $row ? json_decode($row->content, true, 16, JSON_THROW_ON_ERROR) : self::DEFAULTS;
         $policy['require_totp'] = $p['require_totp'] || $policy['require_totp'];
 
@@ -78,7 +78,7 @@ final class LoginPolicy
         $factor->reauthenticate($identity, $input);
         $content = array_intersect_key($input, self::DEFAULTS);
         $version = (string) Str::uuid();
-        DB::table('vma_login_policies')->updateOrInsert(['scope' => self::scope($ctx->panel)], ['version' => $version, 'content' => json_encode($content, JSON_THROW_ON_ERROR)]);
+        Models\LoginPolicy::query()->toBase()->updateOrInsert(['scope' => self::scope($ctx->panel)], ['version' => $version, 'content' => json_encode($content, JSON_THROW_ON_ERROR)]);
         $details['before'] = $current;
         $details['after'] = ['version' => $version] + $content;
         $details['reason'] = $input['reason'];

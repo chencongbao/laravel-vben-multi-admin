@@ -25,6 +25,7 @@ class LoginCaptcha
     private static function engine(array $p, array $policy, string $purpose): Captcha
     {
         $config = require self::root().'/config/tianai.php';
+        $config['cache_namespace'] = self::scope($p['id'], $policy, $purpose).':';
         $config['types'] = LoginPolicy::available($p);
         $config['enhanced_font'] = $p['captcha_font'] ?? null;
         $config['ttl'] = $policy['ttl'];
@@ -91,7 +92,7 @@ class LoginCaptcha
 
     public function challenge(Request $request, string $panelId, string $step)
     {
-        if (! RateLimiter::attempt('vma:captcha:'.$panelId.':'.$request->ip(), 30, fn () => true, 60)) {
+        if (! RateLimiter::attempt('vma:captcha:'.LoginPolicy::scope($panelId).':'.$request->ip(), 30, fn () => true, 60)) {
             return response()->json(['code' => 429], 429);
         }
         if (! $request->isJson() || strlen($request->getContent()) > 131072 || $request->query->count()) {

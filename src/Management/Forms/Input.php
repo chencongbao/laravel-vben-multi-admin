@@ -22,6 +22,9 @@ abstract class Input extends FormRequest
         $data = $write ? $request->json()->all() : $request->query->all();
         $rules = $this->rules();
         if ($catalog) {
+            if (! $write) {
+                $rules['id'] = ['sometimes', 'required', 'string', 'max:255'];
+            }
             $rules['target_panel'] = ['sometimes', 'string', 'regex:/^[a-z][a-z0-9-]{0,47}$/D'];
         }
         if ($write) {

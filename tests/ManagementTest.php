@@ -187,6 +187,18 @@ final class ManagementTest extends TestCase
         $this->withToken($reader)->getJson('/api/console/menus')->assertJsonPath('0.path', '/console/workspace');
     }
 
+    public function test_list_id_filters_are_exact_and_combine_with_search(): void
+    {
+        foreach (['users', 'roles', 'permissions', 'menus'] as $resource) {
+            $url = $this->base.$resource.'/read';
+            $id = $this->getJson($url)->assertOk()->json('items.0.id');
+            $this->assertNotNull($id);
+            $this->getJson($url.'?id='.rawurlencode($id))->assertOk()->assertJsonPath('total', 1)->assertJsonPath('items.0.id', $id);
+            $this->getJson($url.'?id='.rawurlencode($id).'&q=absentxyz')->assertOk()->assertJsonPath('total', 0);
+        }
+        $this->getJson($this->base.'users/read?id=1abc')->assertStatus(422);
+    }
+
     public function test_reject_unexpected_fields_and_apply_login_limit(): void
     {
         $this->save('users/assign', ['id' => 1, 'roles' => [], 'roles.*' => 'x'], 422);
@@ -257,5 +269,34 @@ final class ManagementTest extends TestCase
         $this->assertSame(1, (int) DB::selectOne('PRAGMA foreign_keys')->foreign_keys);
         $this->expectException(QueryException::class);
         DB::table('vma_role_menus')->insert(['panel_id' => 'studio', 'role_id' => 1, 'menu' => 'workspace']);
+    }
+
+    public function test_column_preferences_are_scoped_validated_and_versioned(): void
+    {
+        $path = '/api/console/preferences/columns';
+        $payload = ['page_key' => 'users', 'revision' => 0, 'columns' => [
+            ['field' => 'code', 'visible' => true, 'width' => 266],
+            ['field' => 'label', 'visible' => false],
+        ]];
+        $this->postJson($path.'/save', $payload)->assertOk()->assertJsonPath('revision', 1);
+        $this->getJson($path.'?page_key=users')->assertJsonPath('columns', $payload['columns']);
+        $this->getJson($path.'?page_key=roles')->assertJsonCount(0, 'columns');
+        $this->postJson($path.'/save', $payload)->assertStatus(409);
+        foreach (['account', 'subject', 'panel'] as $key) {
+            $this->postJson($path.'/save', [$key => 'other'] + $payload)->assertStatus(422);
+        }
+        foreach ([
+            [['field' => 'password', 'visible' => true]],
+            [['field' => 'code', 'visible' => false]],
+            [['field' => 'code', 'visible' => true, 'width' => 801]],
+            [['field' => 'code', 'visible' => true, 'html' => 'x']],
+            [['field' => 'code', 'visible' => true], ['field' => 'code', 'visible' => true]],
+        ] as $columns) {
+            $this->postJson($path.'/save', ['columns' => $columns] + $payload)->assertStatus(422);
+        }
+        $this->getJson($path.'?page_key=menus.studio')->assertForbidden();
+        $this->getJson($path.'?page_key=audit.admin.login')->assertForbidden();
+        $this->withToken($this->token)->getJson('/api/studio/preferences/columns?page_key=users')->assertUnauthorized();
+        $this->postJson($path.'/save', ['revision' => 1, 'columns' => []] + $payload)->assertOk()->assertJsonPath('revision', 2);
     }
 }

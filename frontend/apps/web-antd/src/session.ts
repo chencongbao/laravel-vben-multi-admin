@@ -14,6 +14,7 @@ export type LogSource = { id: string };
 type Navigation = { id: string; label: string; position: number }[];
 type Labels = Record<string, { menu: Record<string, string>; permission: Record<string, string> }>;
 const me = ref<{
+    super_admin?: boolean;
     navigation?: Navigation;
     labels?: Labels;
     log_sources?: LogSource[];

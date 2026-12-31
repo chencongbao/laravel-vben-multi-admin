@@ -93,10 +93,14 @@ onBeforeUnmount(() => {
     gap: 7px;
     flex-wrap: wrap;
 }
+.auto {
+    gap: var(--list-gap, 12px);
+}
 .switcher {
-    padding: 0 11px;
-    height: 32px;
-    border-radius: 4px;
+    flex-wrap: nowrap;
+    padding: 0 var(--list-padding, 18px);
+    height: var(--list-height, 38px);
+    border-radius: var(--list-radius, 6px);
     background: hsl(var(--card));
     border: 1px solid color-mix(in srgb, hsl(var(--primary)) 55%, hsl(var(--border)));
     color: hsl(var(--primary));

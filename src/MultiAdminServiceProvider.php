@@ -15,6 +15,9 @@ final class MultiAdminServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
+        // All providers register before any boot method can expose global endpoints.
+        $this->app['config']->set('tianai.routes_enabled', false);
+        $this->app->register(\Spatie\Activitylog\ActivitylogServiceProvider::class);
         $this->mergeConfigFrom(__DIR__.'/../config/laravel-vben-multi-admin.php', 'laravel-vben-multi-admin');
         $this->app->singleton(Registry::class, fn () => new Registry(config('laravel-vben-multi-admin.panels')));
     }
@@ -53,6 +56,7 @@ final class MultiAdminServiceProvider extends ServiceProvider
                 }
             }
             $paths = ['password/request' => 'POST', 'password/reset' => 'POST', 'login' => 'POST', 'logout' => 'POST', 'me' => 'GET', 'menus' => 'GET', 'permissions' => 'GET'];
+            $paths += ['preferences/columns' => 'GET', 'preferences/columns/save' => 'POST'];
             $paths += ['security/lock' => 'POST', 'security/unlock' => 'POST', 'manage/mailbox/read' => 'GET', 'manage/mailbox/send' => 'POST', 'manage/mailbox/verify' => 'POST', 'profile/devices' => 'GET', 'profile/devices/revoke' => 'POST', 'security/password' => 'POST', 'security/status' => 'GET', 'security/start' => 'POST', 'security/confirm' => 'POST', 'security/disable' => 'POST',
                 'devices' => 'GET', 'devices/revoke' => 'POST', 'logs/login' => 'GET', 'logs/operation' => 'GET'];
             if (($p['management'] ?? false) === true) {

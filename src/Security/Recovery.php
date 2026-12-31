@@ -2,6 +2,7 @@
 
 namespace Chencongbao\LaravelVbenMultiAdmin\Security;
 
+use Chencongbao\LaravelVbenMultiAdmin\Models;
 use Chencongbao\LaravelVbenMultiAdmin\Messages;
 use Chencongbao\LaravelVbenMultiAdmin\Contracts\BoundEmailDirectory;
 use Chencongbao\LaravelVbenMultiAdmin\Contracts\IdentityProvider;
@@ -28,7 +29,7 @@ final class Recovery
             throw new Denied('recovery_unavailable', 503);
         }
         $lookup = MailCenter::lookup($panel['id'], $email);
-        $bound = DB::table('vma_mailboxes')->where('lookup', $lookup)->lockForUpdate()->first();
+        $bound = Models\Mailbox::query()->toBase()->where('lookup', $lookup)->lockForUpdate()->first();
         if ($bound) {
             $user = $directory instanceof BoundEmailDirectory ? $directory->recoveryById($bound->account, $panel['user_type']) : null;
             $email = Crypt::decryptString($bound->verified);
@@ -37,7 +38,7 @@ final class Recovery
         }
         $subject = $user && (int) $user->user_type === $panel['user_type'] ? $directory->activeSubject($user) : null;
         $scope = Catalog::scope($panel['id'], $subject ?? '');
-        if (($bound && $bound->scope !== $scope) || (! $bound && $user && DB::table('vma_mailboxes')->where(['scope' => $scope, 'account' => (string) $user->getKey()])->whereNotNull('verified')->exists())) {
+        if (($bound && $bound->scope !== $scope) || (! $bound && $user && Models\Mailbox::query()->toBase()->where(['scope' => $scope, 'account' => (string) $user->getKey()])->whereNotNull('verified')->exists())) {
             $user = null;
         }
         if ($send) {
@@ -60,11 +61,11 @@ final class Recovery
         $details['target_account'] = (string) $user->getKey();
         $details['user_type'] = $panel['user_type'];
         $principal = hash('sha256', json_encode([$panel['id'], $subject, $user->getMorphClass(), (string) $user->getKey()], JSON_THROW_ON_ERROR));
-        $rows = DB::table('vma_recovery')->where('principal', $principal);
+        $rows = Models\Recovery::query()->toBase()->where('principal', $principal);
         $hash = fn ($code) => hash('sha256', json_encode([$principal, $email, $user->getAttribute('password'), $code], JSON_THROW_ON_ERROR));
         if ($send) {
             $code = bin2hex(random_bytes(16));
-            DB::table('vma_recovery')->updateOrInsert(['principal' => $principal], ['digest' => $hash($code), 'expires' => now()->addMinutes(15)->timestamp]);
+            Models\Recovery::query()->toBase()->updateOrInsert(['principal' => $principal], ['digest' => $hash($code), 'expires' => now()->addMinutes(15)->timestamp]);
             $trace = $event['trace'];
             $language = Messages::locale();
             DB::afterCommit(fn () => \Illuminate\Support\defer(function () use ($email, $code, $panel, $trace, $config, $language) {
@@ -91,7 +92,7 @@ final class Recovery
         }
         $directory->replacePassword($user, $data['password']);
         $tokens = $user->tokens()->where('name', 'like', 'multi-admin:%');
-        DB::table('vma_devices')->whereIn('token_id', (clone $tokens)->select('id'))->delete();
+        Models\Device::query()->toBase()->whereIn('token_id', (clone $tokens)->select('id'))->delete();
         $details['revoked'] = $tokens->delete();
 
         return [200, 'password_recovered', ['ok' => true]];

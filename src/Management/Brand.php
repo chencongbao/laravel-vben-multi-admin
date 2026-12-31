@@ -2,13 +2,13 @@
 
 namespace Chencongbao\LaravelVbenMultiAdmin\Management;
 
+use Chencongbao\LaravelVbenMultiAdmin\Models;
 use Chencongbao\LaravelVbenMultiAdmin\Contracts\IdentityProvider;
 use Chencongbao\LaravelVbenMultiAdmin\Panel\Context;
 use Chencongbao\LaravelVbenMultiAdmin\Panel\Registry;
 use Chencongbao\LaravelVbenMultiAdmin\Security\Factors;
 use Chencongbao\LaravelVbenMultiAdmin\Security\Fields;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 final class Brand
@@ -37,7 +37,7 @@ final class Brand
 
     public static function read(array $panel): array
     {
-        $row = DB::table('vma_brands')->where('scope', self::scope($panel))->first();
+        $row = Models\BrandSetting::query()->toBase()->where('scope', self::scope($panel))->first();
         $data = $row ? json_decode($row->content, true, 16, JSON_THROW_ON_ERROR) : [];
 
         return ['version' => $row->version ?? hash('sha256', self::scope($panel))] + array_intersect_key($data, array_flip(self::KEYS)) + [
@@ -123,10 +123,10 @@ final class Brand
         }
         $version = (string) Str::uuid();
         $details['changed'] = array_keys(array_diff_assoc($content, $before));
-        $details['before'] = ['version' => $before['version']];
-        $details['after'] = ['version' => $version];
+        $details['before'] = array_intersect_key($before, $content);
+        $details['after'] = $content;
         $details['reason'] = $input['reason'];
-        DB::table('vma_brands')->updateOrInsert(['scope' => self::scope($panel)], ['version' => $version, 'content' => json_encode($content, JSON_THROW_ON_ERROR)]);
+        Models\BrandSetting::query()->toBase()->updateOrInsert(['scope' => self::scope($panel)], ['version' => $version, 'content' => json_encode($content, JSON_THROW_ON_ERROR)]);
 
         return ['version' => $version] + $content;
     }

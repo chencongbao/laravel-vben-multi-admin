@@ -205,7 +205,7 @@ unset VMA_PREVIEW_PASSWORD
 
 ## 登录行为验证
 
-当前宿主以 Composer path 安装 chencongbao/tianai-captcha-php，禁用该依赖的默认路由自动发现。后台在 panel.php 显式设置 login_captcha 为 true，未启用的后台沿用原登录流程。依赖 PHP GD 和支持跨请求存储、原子锁的 Laravel 默认缓存，多实例应共用缓存。启用前先部署新前端，重建已有路由缓存。回滚旧前端前须同步恢复此前的面板配置。
+本包直接依赖 chencongbao/tianai-captcha-php ^0.1.0。单独开发本包时将验证码包检出到同级目录，宿主只需在根 repositories 配置两处本地 path。保留自动发现，本包在 register 阶段设置 tianai.routes_enabled=false，关闭全局接口。后台在 panel.php 显式设置 login_captcha 为 true，未启用的后台沿用原登录流程。依赖 PHP GD 和支持跨请求存储、原子锁的 Laravel 默认缓存，多实例应共用缓存。启用前先部署新前端，重建已有路由缓存。回滚旧前端前须同步恢复此前的面板配置。
 
 点击登录后按当前策略弹出行为验证，后台提供 captcha/client、captcha/gen、captcha/check。题目默认 90 秒有效，登录凭证默认 120 秒有效，绑定后台、IP 及客户端，登录前一次性核销。验证通过且密码正确后，已绑定 Google 的账号收到 otp_challenge，前端以 captcha_token 传回，附带当前账号、密码和动态验证码。第二步限时 60 秒并绑定用户名，完成前不会签发登录令牌。取消或超时后重新登录。请勿记录提交内容、轨迹或凭证。
 

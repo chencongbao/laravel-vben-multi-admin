@@ -15,7 +15,8 @@ final class Fields extends FormRequest
 
     public const PAGE = ['page' => 'sometimes|integer|min:1|max:1000'];
 
-    public const LOG = self::PAGE + \Chencongbao\LaravelVbenMultiAdmin\Query\ListQuery::RULES + [
+    public const LOG = self::PAGE + ['id' => ['sometimes', 'required', 'integer', 'min:1']] + \Chencongbao\LaravelVbenMultiAdmin\Query\ListQuery::RULES + [
+        'root_only' => 'sometimes|in:1',
         'source' => ['sometimes','string','regex:/^[a-z][a-z0-9-]{0,47}$/D'],
         'method' => 'sometimes|in:GET,POST',
         'username' => ['sometimes','required','string','max:128','regex:/^[^\pC]+$/uD'],
@@ -62,13 +63,23 @@ final class Fields extends FormRequest
         'password/request' => ['email' => 'required|string|max:254|email:rfc'],
         'password/reset' => ['email' => 'required|string|max:254|email:rfc', 'code' => ['required', 'string', 'regex:/^[0-9a-f]{32}$/D'], 'password' => 'required|string|ascii|min:14|max:64|confirmed', 'password_confirmation' => 'required|string|max:64'],
         'security/password' => self::REAUTH + ['revision' => 'required|integer:strict|min:1', 'otp' => ['sometimes', 'string', 'regex:/^[0-9]{6}$/D'], 'new_password' => ['required', 'string', 'regex:/^[\x21-\x7e]{14,64}$/D', 'different:password', 'confirmed'], 'new_password_confirmation' => 'required|string|max:64'],
-        'profile/devices' => self::PAGE,
+        'profile/devices' => self::PAGE + ['id' => 'sometimes|required|uuid'],
         'profile/devices/revoke' => ['id' => 'required|uuid', 'reason' => 'required|string|in:lost,unused,unknown'],
         'security/status' => [], 'security/lock' => [], 'security/unlock' => self::RECHECK,
         'security/start' => self::REAUTH + ['revision' => 'required|integer:strict|min:1'],
         'security/confirm' => ['challenge' => 'required|uuid', 'otp' => self::OTP],
         'security/disable' => self::REAUTH + ['otp' => self::OTP, 'revision' => 'required|integer:strict|min:1'],
-        'devices' => self::PAGE,
+        'preferences/columns' => ['page_key' => 'required|string|max:128'],
+        'preferences/columns/save' => [
+            'page_key' => 'required|string|max:128',
+            'revision' => 'required|integer:strict|min:0|max:2147483647',
+            'columns' => 'present|array|list|max:80',
+            'columns.*' => 'array:field,visible,width',
+            'columns.*.field' => ['required','string','distinct:strict','regex:/^[A-Za-z][A-Za-z0-9_]{0,63}$/D'],
+            'columns.*.visible' => 'required|boolean:strict',
+            'columns.*.width' => 'sometimes|integer:strict|min:80|max:800',
+        ],
+        'devices' => self::PAGE + ['id' => 'sometimes|required|uuid'],
         'devices/revoke' => ['id' => 'required|uuid', 'reason' => 'required|string|in:lost,unused,unknown'],
         'logs/login' => self::LOG,
         'logs/operation' => self::LOG,

@@ -4,9 +4,12 @@ import { Button, Pagination, Alert } from "ant-design-vue";
 import { Download, RotateCw, Search } from "@vben/icons";
 import { $t } from "@vben/locales";
 import AutoRefresh from "./AutoRefresh.vue";
+import { defaultControlSize, type ControlSize } from "./sizes";
+import { useColumnHost } from "./columns";
+const { target: columnSlot, paused: editingColumns } = useColumnHost();
 const props = defineProps<{
+    size?: ControlSize;
     title: string;
-    description: string;
     page: number;
     pageSize: number;
     total: number;
@@ -36,15 +39,11 @@ async function save() {
 }
 </script>
 <template>
-    <div class="list-page">
+    <div class="list-page" :data-list-size="size ?? defaultControlSize">
         <header>
-            <div>
-                <h2>{{ title }}</h2>
-                <p>{{ description }}</p>
-            </div>
-            <slot name="header" />
+            <h2>{{ title }}</h2>
         </header>
-        <div class="toolbar">
+        <div class="toolbar list-controls">
             <div>
                 <Button :disabled="busy || exporting" @click="reload()"
                     ><RotateCw />{{ $t("business.refresh") }}</Button
@@ -58,7 +57,7 @@ async function save() {
             </div>
             <div>
                 <AutoRefresh
-                    :paused="!!paused || busy || exporting"
+                    :paused="!!paused || busy || exporting || editingColumns"
                     :failed="!!failed"
                     :refresh="reload"
                 />
@@ -69,10 +68,11 @@ async function save() {
                     @click="save"
                     ><Download />{{ $t("business.exportPage") }}</Button
                 >
-                <slot name="tools" />
+                <span :ref="columnSlot" style="display: contents"></span><slot name="tools" />
             </div>
         </div>
         <form
+            class="list-controls"
             v-if="$slots.filters"
             v-show="filters"
             @submit.prevent="!busy && !exporting && $emit('search')"
@@ -128,7 +128,7 @@ footer {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: 9px;
+    gap: var(--list-gap);
 }
 header,
 .toolbar {
@@ -150,15 +150,8 @@ h2 {
     font-weight: 600;
     line-height: 1.45;
 }
-p {
-    margin: 5px 0 0;
-    font-size: 13px;
-    color: hsl(var(--muted-foreground));
-    line-height: 1.65;
-}
 form {
     padding: 15px 16px;
-    gap: 12px;
 }
 .toolbar :deep(.ant-btn-default),
 .commands :deep(.ant-btn-default) {
@@ -166,22 +159,9 @@ form {
     color: hsl(var(--primary));
     border-color: color-mix(in srgb, hsl(var(--primary)) 55%, hsl(var(--border)));
 }
-.toolbar :deep(.ant-btn),
-.commands :deep(.ant-btn) {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    border-radius: 4px;
-}
 .toolbar :deep(.ant-btn-default:hover),
 .commands :deep(.ant-btn-default:hover) {
     background: hsl(var(--primary) / 0.08);
-}
-.toolbar :deep(.ant-btn svg),
-.commands :deep(svg) {
-    width: 15px;
-    height: 15px;
 }
 .content {
     min-width: 0;
@@ -210,11 +190,32 @@ footer {
     font-size: 13px;
     border-top: 1px solid hsl(var(--border));
 }
+/* The card frames the table and footer. Keep only the grid cell dividers. */
+.grid-card :deep(.vxe-table--border-line) {
+    display: none;
+}
 .grid-card :deep(.vxe-table) {
     font-size: 13px;
 }
 .grid-card :deep(.vxe-table--header-wrapper) {
     background-color: hsl(var(--muted) / 0.55);
+}
+@media (width < 768px) {
+    .toolbar {
+        min-width: 0;
+        overflow-x: auto;
+        overscroll-behavior-x: contain;
+        scrollbar-width: thin;
+        padding-block: 2px;
+    }
+    .toolbar,
+    .toolbar > div {
+        flex-wrap: nowrap;
+        white-space: nowrap;
+    }
+    .toolbar > div {
+        flex: none;
+    }
 }
 @media (max-width: 920px) {
     .content.split {

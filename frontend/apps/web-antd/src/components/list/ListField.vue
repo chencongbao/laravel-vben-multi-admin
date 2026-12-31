@@ -22,14 +22,14 @@ defineProps<{ label: string; wide?: boolean }>();
     border: 1px solid hsl(var(--border));
     border-right: 0;
     background: hsl(var(--muted) / 0.46);
-    line-height: 30px;
+    line-height: calc(var(--list-height, 38px) - 2px);
     padding: 0 13px;
     text-align: center;
     white-space: nowrap;
     min-width: 74px;
     font-size: 13px;
     font-weight: 500;
-    border-radius: 4px 0 0 4px;
+    border-radius: var(--list-radius, 6px) 0 0 var(--list-radius, 6px);
 }
 .field > :deep(.ant-select),
 .field > :deep(.ant-input),
@@ -41,7 +41,7 @@ defineProps<{ label: string; wide?: boolean }>();
 .field :deep(.ant-select-selector),
 .field > :deep(.ant-input),
 .field > :deep(.ant-input-affix-wrapper) {
-    border-radius: 0 4px 4px 0 !important;
+    border-radius: 0 var(--list-radius, 6px) var(--list-radius, 6px) 0 !important;
 }
 @media (max-width: 620px) {
     .field,

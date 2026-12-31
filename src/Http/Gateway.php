@@ -329,6 +329,12 @@ final class Gateway
 
             return [200, 'ok', MailCenter::handle($r, $context, $this->identity, $factor, $endpoint, $event, $details)];
         }
+        if (in_array($endpoint, ['preferences/columns', 'preferences/columns/save'], true)) {
+            $event['permission'] = $id.'.self.columns';
+            $input = Fields::check($r, $endpoint);
+
+            return [200, 'ok', \Chencongbao\LaravelVbenMultiAdmin\Management\ColumnPreferences::handle($context, $p, $input, $details, $superAdmin)];
+        }
         if (isset(Fields::RULES[$endpoint])) {
             $event['permission'] = $id.'.self.'.$endpoint;
             if (str_starts_with($endpoint, 'logs/')) {
@@ -386,7 +392,7 @@ final class Gateway
                     $navigation[] = ['id' => basename($item['id']), 'label' => $item['label'], 'position' => $item['position']];
                 }
             }
-            return [200, 'ok', ['navigation' => $id === 'admin' ? $navigation : null, 'labels' => PanelLabels::messages($p, $sources), 'log_sources' => array_map(fn ($source) => ['id' => $source['id']], $sources), 'username' => $r->attributes->get('vma.login'), 'panel' => $id, 'name' => $p['name'], 'path' => $p['path'], 'account' => $context->account, 'welcome' => $managed && ! $factor->limited() ? Operations::welcome($context) : null, 'enrollment_required' => $factor->limited()]];
+            return [200, 'ok', ['super_admin' => $superAdmin, 'navigation' => $id === 'admin' ? $navigation : null, 'labels' => PanelLabels::messages($p, $sources), 'log_sources' => array_map(fn ($source) => ['id' => $source['id']], $sources), 'username' => $r->attributes->get('vma.login'), 'panel' => $id, 'name' => $p['name'], 'path' => $p['path'], 'account' => $context->account, 'welcome' => $managed && ! $factor->limited() ? Operations::welcome($context) : null, 'enrollment_required' => $factor->limited()]];
         }
         if ($endpoint === 'permissions') {
             $details['count'] = count($permissions);

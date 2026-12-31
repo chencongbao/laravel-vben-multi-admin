@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import RecordId from "./components/list/RecordId.vue";
+const recordId = ref("");
 import { $t, $te, i18n } from "@vben/locales";
 import MailCenter from "./MailCenter.vue";
 import { me, locked } from "./session";
@@ -77,12 +79,6 @@ const names = computed(() => ({
     menus: $t("business.menu"),
 }));
 const title = computed(() => names.value[props.resource]);
-const guidance = computed(() => ({
-    users: $t("business.onlyMembersOfThisOrganizationAre"),
-    roles: $t("business.newRolesStartWithoutPermissionsSystem"),
-    permissions: $t("business.disablingAPermissionBlocksTheRelevant"),
-    menus: $t("business.hidingAMenuOnlyAffectsNavigation"),
-}));
 const list = ref<List>(),
     page = ref(1),
     size = ref(20),
@@ -164,6 +160,7 @@ const columns = computed(() => [
         width: props.resource === "roles" ? (list.value?.logChoices ? 370 : 252) : 186,
     },
 ]);
+const appliedId = ref("");
 const catalog = computed(() => ["menus", "permissions"].includes(props.resource));
 const target = ref(props.panel),
     selected = ref<string[]>([]),
@@ -234,7 +231,8 @@ function dropMenu(info: {
     dragNode: { key: string | number };
     node: { key: string | number; pos?: string };
 }) {
-    if (applied.value || appliedState.value || loading.value || saving.value) return;
+    if (appliedId.value || applied.value || appliedState.value || loading.value || saving.value)
+        return;
     const all = list.value?.items ?? [];
     const row = all.find((m) => "item:" + m.id === info.dragNode.key);
     const dest = all.find((m) => "item:" + m.id === info.node.key);
@@ -291,6 +289,7 @@ function listUrl() {
         page: String(catalog.value ? 1 : page.value),
         page_size: String(size.value),
     });
+    if (appliedId.value) params.set("id", appliedId.value);
     if (catalog.value) params.set("target_panel", target.value);
     if (!catalog.value && applied.value) params.set("q", applied.value);
     if (appliedState.value) params.set("active", appliedState.value);
@@ -357,7 +356,7 @@ function paginate(p: number, n: number) {
     if (!catalog.value) void load();
 }
 function reset() {
-    query.value = state.value = "";
+    recordId.value = query.value = state.value = "";
     search();
 }
 function choose(keys: (string | number)[]) {
@@ -370,12 +369,13 @@ watch(
         close();
         page.value = 1;
         target.value = props.panel;
-        query.value = applied.value = notice.value = "";
+        recordId.value = appliedId.value = query.value = applied.value = notice.value = "";
         void load();
     },
     { immediate: true },
 );
 function search() {
+    appliedId.value = recordId.value.trim();
     appliedState.value = state.value;
     selected.value = [];
     applied.value = query.value.trim();
@@ -468,7 +468,6 @@ async function save() {
 <template>
     <ListPage
         :title="$t('menu.' + resource)"
-        :description="guidance[resource]"
         :page="page"
         :page-size="size"
         :total="count"
@@ -482,8 +481,8 @@ async function save() {
         @reset="reset"
         @change="paginate"
     >
-        <template #header>
-            <div v-if="catalog && list?.panels" class="target">
+        <template #actions>
+            <div v-if="catalog && list?.panels && list.panels.length > 1" class="target">
                 <span>{{ $t("business.targetPanel") }}</span>
                 <Select
                     style="min-width: 180px"
@@ -492,19 +491,19 @@ async function save() {
                     :options="list.panels.map((p) => ({ ...p, label: p.label + ' · ' + p.value }))"
                     @change="changePanel"
                 />
-            </div> </template
-        ><template #actions>
+            </div>
             <VbenButton v-if="can('create')" :disabled="!enabled" @click="open('create')"
                 >{{ $t("business.add") }}{{ title }}</VbenButton
             >
         </template>
-        <template #filters>
+        <template #filters
+            ><RecordId v-model="recordId" />
             <ListField :label="$t('business.keyword')" wide>
                 <Input
                     v-model:value="query"
                     allow-clear
                     :maxlength="48"
-                    :placeholder="$t('business.search') + title + $t('business.byNameOrID')"
+                    :placeholder="$t('business.keyword')"
                 />
             </ListField>
             <ListField
@@ -547,12 +546,23 @@ async function save() {
                     block-node
                     default-expand-all
                     :draggable="
-                        resource === 'menus' && can('edit') && !applied && !appliedState && !loading
+                        resource === 'menus' &&
+                        can('edit') &&
+                        !appliedId &&
+                        !applied &&
+                        !appliedState &&
+                        !loading
                     "
                     @drop="dropMenu"
                 /></aside
         ></template>
-        <ListTable row-key="id" :columns="columns" :data-source="pageRows" :loading="loading">
+        <ListTable
+            :page-key="catalog && target !== panel ? resource + '.' + target : resource"
+            row-key="id"
+            :columns="columns"
+            :data-source="pageRows"
+            :loading="loading"
+        >
             <template #bodyCell="{ column, record: r }">
                 <template v-if="column.key === 'label'"
                     ><strong>{{ displayLabel(resource, r.label) }}</strong></template

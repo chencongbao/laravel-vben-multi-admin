@@ -2,6 +2,7 @@
 
 namespace Chencongbao\LaravelVbenMultiAdmin\Security;
 
+use Chencongbao\LaravelVbenMultiAdmin\Models;
 use BaconQrCode\Renderer\Image\SvgImageBackEnd;
 use BaconQrCode\Renderer\ImageRenderer;
 use BaconQrCode\Renderer\RendererStyle\RendererStyle;
@@ -11,7 +12,6 @@ use Chencongbao\LaravelVbenMultiAdmin\Contracts\RecoveryDirectory;
 use Chencongbao\LaravelVbenMultiAdmin\Management\Denied;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Crypt;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use PragmaRX\Google2FA\Google2FA;
 
@@ -25,7 +25,7 @@ final class Factors
     {
         $this->principal = hash('sha256', json_encode([$user->getMorphClass(), (string) $user->getKey()], JSON_THROW_ON_ERROR));
         if ($login) {
-            DB::table('vma_factors')->insertOrIgnore(['principal' => $this->principal]);
+            Models\Factor::query()->toBase()->insertOrIgnore(['principal' => $this->principal]);
         }
         $q = $this->query();
         $this->row = ($lock ? $q->lockForUpdate() : $q)->first() ?? throw new Denied('missing_factor_state', 401);
@@ -33,7 +33,7 @@ final class Factors
 
     private function query()
     {
-        return DB::table('vma_factors')->where('principal', $this->principal);
+        return Models\Factor::query()->toBase()->where('principal', $this->principal);
     }
 
     public function revision(): int
@@ -144,7 +144,7 @@ final class Factors
         $this->query()->update(['secret' => $encrypted, 'counter' => $counter, 'revision' => $this->revision() + 1,
             'pending' => null, 'pending_token' => null, 'deadline' => null, 'challenge' => null]);
         $tokens = $this->user->tokens()->where('name', 'like', 'multi-admin:%');
-        DB::table('vma_devices')->whereIn('token_id', (clone $tokens)->select('id'))->delete();
+        Models\Device::query()->toBase()->whereIn('token_id', (clone $tokens)->select('id'))->delete();
         $details['revoked'] = $tokens->delete();
 
         return ['reauthenticate' => true];

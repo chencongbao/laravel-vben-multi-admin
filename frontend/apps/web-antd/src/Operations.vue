@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import RecordId from "./components/list/RecordId.vue";
+const recordId = ref("");
 import { $t } from "@vben/locales";
 import SettingsForm from "./SettingsForm.vue";
 import Drawer from "./PanelDrawer.vue";
@@ -14,6 +16,8 @@ type Entry = {
     active: boolean;
 };
 type Settings = { welcome: string; page_size: number };
+import { useColumnHost } from "./components/list/columns";
+const { target: columnSlot } = useColumnHost();
 const props = defineProps<{
     resource: "settings" | "dictionary";
     panel: string;
@@ -36,8 +40,9 @@ const query = ref(""),
     error = ref(""),
     success = ref("");
 const base = "manage/" + props.resource + "/";
-let filter = "";
-async function load(n = 1, search = filter) {
+let filter = "",
+    appliedId = "";
+async function load(n = 1, search = filter, id = appliedId) {
     if (busy.value) return;
     busy.value = true;
     error.value = "";
@@ -55,12 +60,20 @@ async function load(n = 1, search = filter) {
                 total: number;
                 page_size: number;
                 version: string;
-            }>(base + "read?page=" + n + "&q=" + encodeURIComponent(search));
+            }>(
+                base +
+                    "read?page=" +
+                    n +
+                    "&q=" +
+                    encodeURIComponent(search) +
+                    (id ? "&id=" + encodeURIComponent(id) : ""),
+            );
             items.value = data.items;
             size.value = data.page_size;
             total.value = data.total;
             page.value = n;
             filter = search;
+            appliedId = id;
             version.value = data.version;
         }
     } catch (e) {
@@ -111,8 +124,8 @@ async function save() {
 onMounted(() => load());
 </script>
 <template>
-    <article>
-        <header>
+    <article :data-list-size="resource === 'dictionary' ? 'default' : undefined">
+        <header :class="{ 'list-controls': resource === 'dictionary' }">
             <h2>{{ $t("menu." + resource) }}</h2>
             <Button
                 :disabled="busy"
@@ -141,16 +154,17 @@ onMounted(() => load());
             </div>
         </template>
         <template v-else>
-            <header>
+            <header :class="{ 'list-controls': resource === 'dictionary' }">
+                <RecordId v-model="recordId" @keydown.enter="load(1, query, recordId.trim())" />
                 <Input
                     v-model:value="query"
                     :placeholder="$t('business.categoryCodeOrName')"
                     allow-clear
                     :maxlength="48"
                     style="max-width: 320px"
-                    @press-enter="load(1, query)"
+                    @press-enter="load(1, query, recordId.trim())"
                 />
-                <Button :disabled="busy" @click="load(1, query)">{{
+                <Button :disabled="busy" @click="load(1, query, recordId.trim())">{{
                     $t("business.searchDictionary")
                 }}</Button>
                 <Button
@@ -160,8 +174,10 @@ onMounted(() => load());
                     @click="open()"
                     >{{ $t("business.addEntry") }}</Button
                 >
+                <span :ref="columnSlot" style="display: contents"></span>
             </header>
             <DataGrid
+                page-key="dictionary"
                 row-key="id"
                 :data-source="items"
                 :loading="busy"

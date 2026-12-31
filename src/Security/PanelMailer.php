@@ -2,9 +2,9 @@
 
 namespace Chencongbao\LaravelVbenMultiAdmin\Security;
 
+use Chencongbao\LaravelVbenMultiAdmin\Models;
 use Chencongbao\LaravelVbenMultiAdmin\Management\Denied;
 use Illuminate\Support\Facades\Crypt;
-use Illuminate\Support\Facades\DB;
 use Symfony\Component\Mailer\Transport\Smtp\EsmtpTransport;
 use Symfony\Component\Mime\Address;
 use Symfony\Component\Mime\Email;
@@ -13,7 +13,7 @@ class PanelMailer
 {
     public static function config(string $scope): ?array
     {
-        $c = DB::table('vma_smtp')->where('scope', $scope)->value('config');
+        $c = Models\MailSetting::query()->toBase()->where('scope', $scope)->value('config');
 
         return $c === null ? null : json_decode(Crypt::decryptString($c), true, 16, JSON_THROW_ON_ERROR);
     }
@@ -29,7 +29,7 @@ class PanelMailer
             }
             $config['secret'] = $old['secret'];
         }
-        DB::table('vma_smtp')->updateOrInsert(['scope' => $scope], ['config' => Crypt::encryptString(json_encode($config, JSON_THROW_ON_ERROR))]);
+        Models\MailSetting::query()->toBase()->updateOrInsert(['scope' => $scope], ['config' => Crypt::encryptString(json_encode($config, JSON_THROW_ON_ERROR))]);
     }
 
     protected function resolve(string $host): string

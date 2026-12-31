@@ -2,10 +2,10 @@
 
 namespace Chencongbao\LaravelVbenMultiAdmin\Management;
 
+use Chencongbao\LaravelVbenMultiAdmin\Models;
 use Chencongbao\LaravelVbenMultiAdmin\Messages;
 use Chencongbao\LaravelVbenMultiAdmin\Panel\Context;
 use Illuminate\Database\Query\Builder;
-use Illuminate\Support\Facades\DB;
 
 final class Operations
 {
@@ -18,12 +18,12 @@ final class Operations
 
     private function settings(): Builder
     {
-        return DB::table('vma_workspace_settings')->where('scope', $this->scope);
+        return Models\WorkspaceSetting::query()->toBase()->where('scope', $this->scope);
     }
 
     private function entries(): Builder
     {
-        return DB::table('vma_dictionary')->where('scope', $this->scope);
+        return Models\DictionaryEntry::query()->toBase()->where('scope', $this->scope);
     }
 
     public static function welcome(Context $ctx): ?string
@@ -53,6 +53,9 @@ final class Operations
             return ['items' => [['welcome' => $settings->welcome ?? Messages::get('welcome'), 'page_size' => $size]]];
         }
         $query = $this->entries();
+        if (isset($data['id'])) {
+            $query->where('id', $data['id']);
+        }
         if (($q = $data['q'] ?? '') !== '') {
             $pattern = '%'.str_replace('_', '!_', $q).'%';
             $query->where(function (Builder $filter) use ($pattern) {
@@ -72,9 +75,9 @@ final class Operations
         if ($action === 'settings/edit') {
             $meta['target'] = 'workspace';
             $old = $this->settings()->lockForUpdate()->first(['welcome', 'page_size']);
-            $meta['before'] = ['page_size' => $old->page_size ?? 10];
-            $meta['after'] = ['page_size' => $data['page_size'], 'welcome_changed' => ($old->welcome ?? null) !== $data['welcome']];
-            DB::table('vma_workspace_settings')->updateOrInsert(['scope' => $this->scope], ['welcome' => $data['welcome'], 'page_size' => $data['page_size']]);
+            $meta['before'] = ['page_size' => $old->page_size ?? 10, 'welcome' => $old->welcome ?? null];
+            $meta['after'] = ['page_size' => $data['page_size'], 'welcome' => $data['welcome']];
+            Models\WorkspaceSetting::query()->toBase()->updateOrInsert(['scope' => $this->scope], ['welcome' => $data['welcome'], 'page_size' => $data['page_size']]);
 
             return;
         }
@@ -85,7 +88,8 @@ final class Operations
             if ($this->entries()->where($key)->exists()) {
                 throw new Denied('duplicate_code', 409);
             }
-            $meta['target'] = DB::table('vma_dictionary')->insertGetId(['scope' => $this->scope] + $key + $fields);
+            $meta['after'] += ['label' => $data['label'], 'code' => $data['code']];
+            $meta['target'] = Models\DictionaryEntry::query()->toBase()->insertGetId(['scope' => $this->scope] + $key + $fields);
 
             return;
         }
@@ -98,7 +102,8 @@ final class Operations
             throw new Denied('entry_unavailable');
         }
         $meta['before'] = ['position' => (int) $old->position, 'active' => (bool) $old->active];
-        $meta['after']['label_changed'] = $old->label !== $data['label'];
+        $meta['before']['label'] = $old->label;
+        $meta['after']['label'] = $data['label'];
         $query->update($fields);
     }
 }

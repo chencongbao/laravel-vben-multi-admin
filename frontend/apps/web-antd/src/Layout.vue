@@ -1,26 +1,45 @@
 <script setup lang="ts">
+import { loginName } from "./loginLocale";
+import { $t } from "@vben/locales";
 import { BasicLayout, UserDropdown } from "@vben/layouts";
-import { Alert } from "ant-design-vue";
-import { panel, logo } from "./panel";
-import { username, me, logout, error } from "./session";
-import { UserRoundPen } from "@vben/icons";
+import { Alert, message } from "ant-design-vue";
+import { logo } from "./panel";
+import { username, me, logout, error, lockScreen } from "./session";
+import { english } from "./loginLocale";
+import { UserRoundPen, LockKeyhole } from "@vben/icons";
 import { router, home, profilePath } from "./router";
+async function lock() {
+    try {
+        await lockScreen();
+    } catch (e) {
+        message.error((e as Error).message);
+    }
+}
 </script>
 <template>
     <BasicLayout v-if="me" @click-logo="router.push(home)" @clear-preferences-and-logout="logout">
-        <template #user-dropdown
-            ><span class="text-sm">{{ username }}</span
-            ><UserDropdown
+        <template #user-dropdown>
+            <div class="flex items-center gap-1 mr-1">
+                <button
+                    type="button"
+                    class="tool"
+                    :title="english ? 'Lock screen' : '锁屏'"
+                    @click="lock"
+                >
+                    <LockKeyhole class="size-4" />
+                </button>
+            </div>
+            <UserDropdown
                 :menus="[
                     {
-                        text: '个人中心',
+                        text: $t('menu.profile'),
                         icon: UserRoundPen,
                         handler: () => router.push(profilePath),
                     },
                 ]"
                 :avatar="logo"
                 :text="username"
-                :description="panel.name"
+                :description="loginName"
                 trigger="click"
                 @logout="logout"
                 @clear-preferences-and-logout="logout"
@@ -30,3 +49,16 @@ import { router, home, profilePath } from "./router";
         /></template>
     </BasicLayout>
 </template>
+<style scoped>
+.tool {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 6px;
+}
+.tool:hover,
+.tool:focus-visible {
+    background: hsl(var(--accent));
+}
+</style>

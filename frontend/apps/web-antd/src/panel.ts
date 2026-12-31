@@ -1,4 +1,4 @@
-import { makeLogo } from "./brandLogo";
+import { makeLogo, themeColor } from "./brandLogo";
 import { computed, ref } from "vue";
 import { preferences } from "@vben/preferences";
 type Panel = {
@@ -9,6 +9,7 @@ type Panel = {
     color?: string;
     brand?: string;
     logo?: string;
+    login_captcha?: boolean;
 };
 const raw = document.querySelector<HTMLMetaElement>('meta[name="panel"]')?.content;
 if (!raw) throw new Error("请通过后台入口访问");
@@ -52,8 +53,13 @@ export const branding = ref<Brand>({
 });
 
 export const brandName = computed(
-    () => (preferences.app.locale === "en-US" && branding.value.brand_en) || branding.value.brand,
+    () =>
+        (preferences.app.locale === "en-US" && branding.value.brand_en) ||
+        (preferences.app.locale === "en-US" && branding.value.brand === "总后台"
+            ? "Admin"
+            : branding.value.brand),
 );
-export const logo = computed(() =>
-    makeLogo(branding.value, brandName.value, preferences.theme.colorPrimary),
+export const accent = computed(() =>
+    themeColor(preferences.theme.colorPrimary || branding.value.color),
 );
+export const logo = computed(() => makeLogo(branding.value, brandName.value, accent.value));

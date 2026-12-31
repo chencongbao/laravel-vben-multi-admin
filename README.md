@@ -7,7 +7,7 @@ Laravel 13 多后台基础包。PHP 8.5、Sanctum 4、可选 Vben 5.7 + Ant Desi
 在 frontend/apps/web-antd/src 下，main.ts 按后台初始化偏好，bootstrap.ts 加载 Pinia、国际化、Vben 表单和 Vxe 表格。登录页由 AuthPageLayout 和 AuthenticationLogin 渲染，工作台和业务页面使用 BasicLayout、Page、WorkbenchQuickNav、UserDropdown 及多标签导航。
 
 - 通过宿主入口打开构建产物，直接打开 dist/index.html 缺少服务端注入的当前后台信息。静态服务需覆盖 css、js、jse 目录，深层页面交给当前后台入口处理。本地预览仅允许同源请求。
-- router.ts 根据当前后台的 menus、permissions 和双重认证状态注册页面。受限会话仅显示绑定页面。每次请求仍由服务端鉴权。session.ts 使用内存令牌，刷新需重新登录。权限变更时重建路由，退出后清除标签和访问状态。
+- router.ts 根据当前后台的 menus、permissions 和双重认证状态注册页面。受限会话仅显示绑定页面。每次请求仍由服务端鉴权。浏览器使用按后台隔离的加密 HttpOnly、SameSite=Strict 会话 Cookie，标签页 sessionStorage 仅保存配对随机值，刷新时重新校验 me、menus、permissions 和原路径。生产部署必须使用 HTTPS 并正确配置可信代理。刷新不延长令牌有效期。权限变更时重建路由，退出后清除标签和访问状态。
 - DataGrid.vue 复用 Vben Vxe Grid，分页、筛选和字段投影留在服务端。PanelDrawer.vue 统一使用 Vben 抽屉。登录和系统设置使用 Vben Form，业务编辑保留 Ant Design Vue 控件和原有提交白名单。
 - 自定义工作台放在 panels/<id>/Workspace.vue，目录名对应 panel.php 的 id。未配置时使用通用工作台。默认关闭通知入口，不启用第三方登录。
 
@@ -16,13 +16,16 @@ Laravel 13 多后台基础包。PHP 8.5、Sanctum 4、可选 Vben 5.7 + Ant Desi
 在宿主 Laravel 根目录执行。使用 PHP 8.5。构建机器还需 Node 22.18+、pnpm 和完整的包前端工作区。首次在包内 frontend 运行 `pnpm install --frozen-lockfile --ignore-scripts` 和 `pnpm -r --if-present run stub`，上线前运行 `pnpm typecheck`。只提供页面和静态资源的服务器无需运行 Node 服务。
 
 ```sh
+php artisan migrate
 php artisan multi-admin:install
+php artisan multi-admin:sync-catalog --dry-run
+php artisan multi-admin:sync-catalog
 php artisan multi-admin:build --panel=admin
 php artisan multi-admin:publish --panel=admin
 php artisan multi-admin:versions --panel=admin
 ```
 
-安装只初始化 Admin 配置。重复运行保留原文件，不创建用户、不迁移数据库。先按宿主接入说明配置身份实现。配置目录默认是 app/Panels。独立预览可以使用 frontend_panels 指向另一个配置目录，预览 HTTP 入口的 panels 应与其一致。勿让不同环境复用同一个发布目录。
+安装初始化 Admin 配置及数据库目录。请先完成迁移，启用外键。重复运行保留原文件，不创建用户、不迁移数据库。先按宿主接入说明配置身份实现。配置目录默认是 app/Panels。独立预览可以使用 frontend_panels 指向另一个配置目录，预览 HTTP 入口的 panels 应与其一致。勿让不同环境复用同一个发布目录。
 
 ```sh
 php artisan multi-admin:make Merchant --user-type=2 --label=商户后台 --path=/merchant --api-prefix=/api/merchant
@@ -79,12 +82,12 @@ unset VMA_PREVIEW_PASSWORD
 2. 运行 `php artisan vendor:publish --tag=multi-admin-config`。宿主负责 Sanctum 令牌表、用户和主体表。确保 Sanctum 迁移只加载一次。包自动加载基础表及管理模块迁移，执行迁移前在隔离库审核 `php artisan migrate --pretend`。
 3. 实现 `Contracts/IdentityProvider`，在发布的配置中指定 `identity_provider`。账号模型需支持 Authenticatable 和 HasApiTokens。认证实现负责密码验证及所需的二次挑战。每次 activeSubject 调用必须检查账号、唯一扩展和主体状态，返回稳定且全局唯一的主体键，如 `merchant:42`。不合格返回 null。认证、令牌、角色与审计应使用同一数据库连接。
 4. 配置宿主身份提供者后运行 `php artisan vendor:publish --tag=multi-admin-install`，首次安装只发布 Admin 配置，不创建业务账号。参考 `stubs/Panels`，为每个入口建立 `app/Panels/<Name>/panel.php` 和 `permissions.php`。可选 `menus.php` 和 `routes.php`。修改后重建路由和配置缓存。缺少身份实现、重复编号、路径冲突或未声明权限会阻断注册。
-5. 宿主授权流程负责写入 `vma_roles`、`vma_user_roles` 和 `vma_role_permissions`。权限与菜单定义当前以文件为准。角色关联时写完整权限码，如 `admin.workspace.read`。每次请求将有效角色授权与当前入口声明取交集。没有隐式超管。
+5. 宿主授权流程负责写入 `vma_roles`、`vma_user_roles` 和 `vma_role_permissions`。文件限定可执行范围，vma_panels、vma_permissions、vma_menus、vma_permission_menus 保存目录，vma_role_menus 保存角色菜单范围。新增后台自动同步，其他端菜单和权限定义由 Admin 的受保护超级管理员集中维护。角色关联时写完整权限码，如 `admin.workspace.read`。每次请求将有效角色授权与当前入口声明取交集。没有隐式超管。
 6. 宿主由 Frontend/Entry.php 注入当前页面的 panel 元数据。每个 panel.php 独立设置 id、name、user_type、path、api_prefix、brand、color、logo。未配置的路径返回 404。新增后台默认使用通用工作台，可在 frontend/apps/web-antd/src/panels/<id>/Workspace.vue 自定义后构建。当前示例使用内存令牌，刷新后重新登录。Vben 工作区通用源码来自本机既有 5.7 Starter，许可证见 [frontend/LICENSE](frontend/LICENSE)。未引入旧单后台的业务页面或 PHP 包。
 
 ## 接口
 
-相对于每个 Panel 的 `api_prefix`。请求和响应使用 JSON。除登录外使用 Authorization Bearer 令牌。响应头 `X-Request-Id` 对应 `vma_events.trace`。
+相对于每个 Panel 的 `api_prefix`。请求和响应使用 JSON。桌面客户端使用 Authorization Bearer 令牌。浏览器使用同源请求，登录时携带 X-VMA-Session: start，后续请求携带对应的 session_key 作为同名请求头，配合 Cookie 校验。响应头 `X-Request-Id` 对应 `vma_events.trace`。
 
 | 方法 | 相对路径 | 用途 |
 | --- | --- | --- |
@@ -144,7 +147,7 @@ unset VMA_PREVIEW_PASSWORD
 | GET logs/login | manage.login_logs.read，登录及退出事件 |
 | GET logs/operation | manage.operation_logs.read，其他审计事件，含日志查询 |
 
-日志按后台和主体隔离。支持 page、days（1/7/30）、account、result（success/denied/error）、trace。详情按追踪号重新鉴权并记录查阅。只返回允许字段和脱敏网络。可选实现 Contracts/LoginAuditDirectory，按登录名和账号类型唯一查找失败请求的目标，不能将目标当作已验证的操作者。无法可靠确定主体的失败事件只进入底层审计。生产环境的独立副本、留存、告警和回滚演练须由宿主落实。
+仅 Admin 可集中查询已注册来源端。默认只有 Admin，multi-admin:make 创建的后台通过宿主 lang/{zh_CN,en}/panels.php 中的小写 app_name 和 panel_id 匹配 name、menu、permission 和 logs，注册后自动生成两项日志权限，不自动授权，权限为 admin.audit.<source>.<login 或 operation>。受保护的超级管理员通过角色管理的日志权限单独授权。支持 source、page、days、start_time、end_time、username、account、endpoint、method、ip、result、trace。详情按追踪号重新鉴权并记录查阅。只返回允许字段和脱敏网络。可选实现 Contracts/LoginAuditDirectory，按登录名和账号类型唯一查找失败请求的目标，不能将目标当作已验证的操作者。无法可靠确定账号的失败事件不显示账号名。生产环境的独立副本、留存、告警和回滚演练须由宿主落实。
 
 升级异常时冻结相关入口并保全因子和审计数据。禁止回退到跳过双重认证的旧应用版本。验证恢复前不可重开受影响的登录入口。
 
@@ -193,3 +196,29 @@ unset VMA_PREVIEW_PASSWORD
 ### Logo 模式
 
 品牌设置支持 initials（默认）、payment、custom。已有上传图的旧记录沿用 custom。简称可填写 1–3 个文字或数字，留空时从当前语言的品牌名称提取。生成图标默认跟随主题色，可指定独立颜色。自定义上传使用图片本身的颜色。未单独上传浏览器图标时自动同步当前 Logo。保存后复用现有品牌同步机制，不需要额外迁移或重新构建。
+
+## Admin 内置超级管理员
+
+本项目本地预览的 Admin 配置指定 super_admin_subject 为 preview-admin。仅当管理功能已开启，后台 ID 为 admin，主体与该配置严格匹配，受保护账号的主键与认证 ID 均为 1，用户名为 cmsadmin 时，才免角色授权。启用的已注册权限和菜单自动生效。用户类型、主体边界、登录验证、二次验证、业务策略、受保护对象、授权范围与审计仍然生效。操作审计通过 super_admin 标记权限来源。
+
+本地预览 ID 2 为 admin，继续使用原管理员角色。账号调整前的历史日志保留原始 ID，分界事件为 local/account-migration。新建本地预览库使用独立随机初始密码，已有库不会自动覆盖密码。其他宿主默认不启用该特权，需自行核验固定账号和主体后配置。撤销特权时移除 super_admin_subject 并撤销相关会话，先确认 ID 2 仍能管理后台。前端版本回滚不会恢复账号或角色映射。
+
+## 登录行为验证
+
+当前宿主以 Composer path 安装 chencongbao/tianai-captcha-php，禁用该依赖的默认路由自动发现。后台在 panel.php 显式设置 login_captcha 为 true，未启用的后台沿用原登录流程。依赖 PHP GD 和支持跨请求存储、原子锁的 Laravel 默认缓存，多实例应共用缓存。启用前先部署新前端，重建已有路由缓存。回滚旧前端前须同步恢复此前的面板配置。
+
+点击登录后按当前策略弹出行为验证，后台提供 captcha/client、captcha/gen、captcha/check。题目默认 90 秒有效，登录凭证默认 120 秒有效，绑定后台、IP 及客户端，登录前一次性核销。验证通过且密码正确后，已绑定 Google 的账号收到 otp_challenge，前端以 captcha_token 传回，附带当前账号、密码和动态验证码。第二步限时 60 秒并绑定用户名，完成前不会签发登录令牌。取消或超时后重新登录。请勿记录提交内容、轨迹或凭证。
+
+### 系统设置 → 安全设置
+
+执行 000008 迁移，启用 login_captcha，在 panel.php 指定 security_subject 为管理主体，给可信角色分配 manage.settings.read、manage.security.read 和 manage.security.edit。使用配套 Tianai 包的增强组件及带命名空间的风控实现。captcha_font 指定服务端可读的中文字体后可用全部 16 种交互题型。配置按应用名与后台隔离，保存需密码、已启用的 Google 动态码及修改原因。部署配置 require_totp 的强制要求不能由后台解除。
+
+默认随机池为 SLIDER_V2、CURVE2、ROTATE、PUZZLE。固定模式选一种，智能模式按 IP 风险在已选题型中优先选普通或复杂题型，没有对应类别时沿用已选集合。开启风控时按后台和 IP 累计失败，120 秒无新增失败清零，重复轨迹计两次，默认阈值 5，锁定 10 分钟。修改设置更新版本，旧题及凭证失效。预览使用独立作用域，成功仅返回预览结果。
+
+恢复原策略可重新保存原值。若回退至单一题型版，需要同时回退验证码控制器、前端、配套组件及面板配置，保留策略表以便恢复。
+
+## 顶部工具栏
+
+头像左侧依次为当前页面刷新、通知、锁屏和确认退出。通知仅展示空状态。POST security/lock 仅锁定当前会话，刷新后由 me 返回锁定状态。锁定时仅允许查询锁定状态、退出或 POST security/unlock，解锁需当前账号密码和已启用的 Google 动态验证码。解锁后重新读取权限、菜单和原路径。回退到不支持锁屏的旧版前先解锁或退出，遗留锁定会话需重新登录。
+
+列表组件从 frontend/apps/web-antd/src/components/list 引入。ListPage 提供筛选、刷新、工具栏和分页，ListField 统一搜索输入布局，ListTable 复用 Vxe Grid。只读接口 page_size 支持 10、20、50，权限与菜单按完整树在本地分页。当前页导出由服务端再次鉴权并限制字段，仅受保护超级管理员可用。

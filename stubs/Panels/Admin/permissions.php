@@ -1,3 +1,3 @@
 <?php
 
-return ['workspace.read' => '查看工作台'];
+return ['workspace.read' => 'permission.workspace_read'];

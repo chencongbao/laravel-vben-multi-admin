@@ -16,13 +16,29 @@ final class Catalog
         'menus' => ['read', 'edit'],
     ];
 
+    public static function logGrants(array $sources): array
+    {
+        $grants = [];
+        foreach (array_keys($sources) as $panel) {
+            foreach (['operation', 'login'] as $kind) {
+                $grants["audit.$panel.$kind"] = 'permission.audit_'.str_replace('-', '_', $panel).'_'.$kind;
+            }
+        }
+
+        return $grants;
+    }
+
     public static function definitions(): array
     {
-        $out = ['manage.brand.read' => '查看后台品牌', 'manage.brand.edit' => '修改后台品牌', 'manage.smtp.read' => '查看邮件设置', 'manage.smtp.edit' => '配置邮件服务', 'manage.smtp.test' => '发送测试邮件', 'manage.users.invite' => '邀请用户绑定邮箱', 'manage.devices.read' => '查看主体设备', 'manage.devices.revoke' => '撤销成员会话',
-            'manage.login_logs.read' => '登录日志', 'manage.operation_logs.read' => '操作日志'];
-        foreach (self::OPERATIONS as $resource => $ops) {
+        $out = [];
+        $operations = self::OPERATIONS + [
+            'security' => ['read', 'edit'], 'brand' => ['read', 'edit'], 'smtp' => ['read', 'edit', 'test'],
+            'devices' => ['read', 'revoke'],
+        ];
+        $operations['users'][] = 'invite';
+        foreach ($operations as $resource => $ops) {
             foreach ($ops as $op) {
-                $out["manage.$resource.$op"] = "$resource.$op";
+                $out["manage.$resource.$op"] = "permission.manage_{$resource}_{$op}";
             }
         }
 
@@ -36,15 +52,23 @@ final class Catalog
             throw new LogicException('Invalid delegation rules');
         }
         foreach ($ordinary as $key) {
-            if (! is_string($key) || str_starts_with($key, 'manage.') || ! isset($permissions[$key])) {
+            if (! is_string($key) || (str_starts_with($key, 'manage.') || str_starts_with($key, 'audit.')) || ! isset($permissions[$key])) {
                 throw new LogicException('Invalid delegation key');
             }
         }
         foreach (array_keys($permissions) as $key) {
-            if (str_starts_with($key, 'manage.')) {
+            if ((str_starts_with($key, 'manage.') || str_starts_with($key, 'audit.'))) {
                 throw new LogicException('Reserved permission namespace');
             }
         }
+    }
+
+    public static function isSuperAdmin(array $panel, string $subject, object $account): bool
+    {
+        return $panel['id'] === 'admin' && ($panel['management'] ?? false) === true
+            && ($panel['super_admin_subject'] ?? null) === $subject
+            && (string) ($account->id ?? '') === '1' && ($account->username ?? null) === 'cmsadmin'
+            && (bool) ($account->protected ?? false);
     }
 
     public static function scope(string $panel, string $subject): string
@@ -63,30 +87,47 @@ final class Catalog
         DB::table('vma_revisions')->where('scope', $scope)->lockForUpdate()->firstOrFail();
     }
 
-    public static function resolve(array $p, string $scope): array
+    public static function resolve(array $p, ?string $scope): array
     {
-        $settings = DB::table('vma_settings')->where('scope', $scope)->get()->keyBy(fn ($s) => $s->resource.':'.$s->item);
+        $id = $p['id'];
+        $target = ['panel_id' => $id];
+        $stored = DB::table('vma_panels')->where($target)->first();
+        if (! $stored || (int) $stored->user_type !== $p['user_type']) {
+            throw new Denied('invalid_target');
+        }
+        $settings = $scope === null ? collect() : DB::table('vma_settings')->where('scope', $scope)->get()->keyBy(fn ($s) => $s->resource.':'.$s->item);
+        $definitions = DB::table('vma_permissions')->where($target)->get()->keyBy('code');
         $permissions = [];
         foreach ($p['permissions'] as $key => $label) {
-            if (str_starts_with($key, 'manage.')) {
-                continue;
-            }
+            $reserved = str_starts_with($key, 'manage.') || str_starts_with($key, 'audit.');
+            $base = $definitions->get($key);
             $row = $settings->get('permissions:'.$key);
-            $permissions[$key] = ['id' => $key, 'label' => $row->label ?? $label, 'active' => (bool) ($row->active ?? true)];
+            $permissions[$key] = ['id' => $key, 'label' => $row->label ?? $base->label ?? $label,
+                'group' => PanelStore::group($key), 'reserved' => $reserved,
+                'active' => $reserved || (($base->active ?? true) && ($row->active ?? true))];
             if (! $permissions[$key]['active']) {
                 unset($p['permissions'][$key]);
             }
         }
+        $definitions = DB::table('vma_menus')->where($target)->get()->keyBy('code');
+        $bindings = DB::table('vma_permission_menus')->where($target)->pluck('permission', 'menu');
         $menus = [];
-        foreach ($p['menus'] as $i => $entry) {
+        foreach (PanelStore::menus($p) as $i => $entry) {
             $key = $entry['path'];
+            $base = $definitions->get($key);
+            if ($base && $bindings->get($key) !== $entry['permission']) {
+                throw new Denied('unmanaged_definition');
+            }
             $row = $settings->get('menus:'.$key);
-            $menus[$key] = ['id' => $key, 'label' => $row->label ?? $entry['title'], 'permission' => $entry['permission'], 'active' => (bool) ($row->active ?? true), 'position' => (int) ($row->position ?? $i)];
+            $menus[$key] = ['id' => $key, 'label' => $row->label ?? $base->label ?? $entry['title'],
+                'group' => $entry['parent'] ?? 'workspace', 'permission' => $entry['permission'],
+                'active' => (bool) (($base->active ?? true) && ($row->active ?? true)),
+                'position' => (int) ($row->position ?? $base->position ?? $i)];
         }
         uasort($menus, fn ($a, $b) => $a['position'] <=> $b['position']);
         $p['menus'] = [];
         foreach ($menus as $entry) {
-            if ($entry['active']) {
+            if ($entry['active'] && ! str_starts_with($entry['id'], '_/')) {
                 $p['menus'][] = ['title' => $entry['label'], 'permission' => $entry['permission'], 'path' => $entry['id']];
             }
         }

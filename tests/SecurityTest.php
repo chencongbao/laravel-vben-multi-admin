@@ -185,6 +185,45 @@ final class SecurityTest extends TestCase
         $this->postJson($path.'edit', $payload)->assertForbidden();
     }
 
+    public function test_screen_lock_is_server_enforced_per_session(): void
+    {
+        $base = '/api/console/';
+        $other = $this->postJson($base.'login', self::AUTH)->assertOk()->json('token');
+        $this->postJson($base.'security/lock', ['account' => 2])->assertStatus(422);
+        $this->postJson($base.'security/lock', [])->assertOk();
+        $this->getJson($base.'me')->assertJsonPath('locked', true)->assertJsonMissingPath('account');
+        $this->getJson($base.'manage/users/read')->assertStatus(423);
+        $this->getJson($base.'menus')->assertStatus(423);
+        $this->withToken($other)->getJson($base.'menus')->assertOk();
+        $this->withToken($this->token)->postJson($base.'security/unlock', ['login' => 'console', 'password' => 'wrong'])->assertForbidden();
+        $this->getJson($base.'permissions')->assertStatus(423);
+        $this->postJson($base.'security/unlock', ['login' => 'console', 'password' => 'preview-only'])->assertOk();
+        $this->getJson($base.'permissions')->assertOk();
+        $this->postJson($base.'security/lock', [])->assertOk();
+        $this->postJson($base.'logout', [])->assertOk();
+        $this->getJson($base.'me')->assertUnauthorized();
+    }
+
+    public function test_refresh_session_is_scoped_and_revoked_on_logout(): void
+    {
+        $this->withoutHeader('Authorization');
+        $response = $this->withHeader('X-VMA-Session', 'start')->postJson('/api/console/login', self::AUTH)->assertOk()->assertJsonMissingPath('token');
+        $cookie = $response->headers->getCookies()[0];
+        $this->assertTrue($cookie->isHttpOnly());
+        $this->assertSame('strict', $cookie->getSameSite());
+        $this->assertSame('/api/console/', $cookie->getPath());
+        $key = $response->json('session_key');
+        $this->withCredentials()->withUnencryptedCookie($cookie->getName(), $cookie->getValue());
+        $this->withHeader('X-VMA-Session', 'invalid')->getJson('/api/console/me')->assertUnauthorized();
+        $this->withHeader('X-VMA-Session', $key)->getJson('/api/console/me')->assertOk()->assertJsonPath('username', 'console');
+        $this->getJson('/api/console/menus')->assertOk();
+        $this->getJson('/api/console/permissions')->assertOk();
+        $this->getJson('/api/studio/me')->assertUnauthorized();
+        $this->withHeader('Origin', 'https://other.invalid')->postJson('/api/console/logout', [])->assertForbidden();
+        $this->withoutHeader('Origin')->postJson('/api/console/logout', [])->assertOk();
+        $this->getJson('/api/console/me')->assertUnauthorized();
+    }
+
     public function test_personal_password(): void
     {
         $this->postJson('/api/console/login', self::AUTH)->assertOk();
@@ -222,10 +261,8 @@ final class SecurityTest extends TestCase
     {
         $this->postJson('/api/studio/login', ['username' => 'studio', 'password' => 'preview-only'])->assertOk();
         $this->getJson('/api/console/me')->assertOk();
-        $this->getJson('/api/console/logs/login')->assertOk()->assertJsonPath('total', 1)->assertJsonPath('items.0.endpoint', 'login')->assertJsonMissingPath('items.0.details');
-        $this->getJson('/api/console/logs/operation?result=success')->assertOk()->assertJsonMissing(['endpoint' => 'login']);
-        $this->getJson('/api/console/logs/login?subject=other')->assertStatus(422);
-        $this->getJson('/api/console/logs/login?days=365')->assertStatus(422);
+        $this->getJson('/api/console/logs/login')->assertForbidden();
+        $this->getJson('/api/console/logs/operation?source=admin')->assertForbidden();
         DB::table('vma_roles')->update(['active' => false]);
         foreach (['operation', 'login'] as $kind) {
             $this->getJson('/api/console/logs/'.$kind)->assertForbidden();
@@ -260,13 +297,10 @@ final class SecurityTest extends TestCase
     {
         $this->postJson('/api/console/login', ['username' => 'console', 'password' => 'incorrect'])->assertUnauthorized();
         $this->postJson('/api/console/login', ['username' => 'studio', 'password' => 'incorrect'])->assertUnauthorized();
-        $row = $this->getJson('/api/console/logs/login?result=denied')->assertJsonPath('total', 1)->json('items.0');
-        $this->assertNull($row['account']);
-        $detail = $this->getJson('/api/console/logs/login?trace='.$row['trace'])->assertOk()->json('items.0');
-        $this->assertSame('1', $detail['context']['target_account']);
-        $this->assertArrayNotHasKey('details', $detail);
-        $this->assertFalse(str_contains(json_encode($detail), 'incorrect'));
-        $this->assertDatabaseHas('vma_events', ['endpoint' => 'logs/login', 'account' => '1', 'status' => 200]);
+        $this->getJson('/api/console/logs/login?result=denied')->assertForbidden();
+        $this->assertDatabaseHas('vma_events', ['panel' => 'console', 'endpoint' => 'login', 'account' => null, 'target_account' => '1', 'username' => 'console', 'status' => 401]);
+        $this->assertDatabaseMissing('vma_events', ['panel' => 'console', 'username' => 'studio']);
+
     }
 
     public function test_role_scoped_session_enforcement(): void

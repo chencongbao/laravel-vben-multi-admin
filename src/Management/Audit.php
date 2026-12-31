@@ -13,6 +13,12 @@ final class Audit
         if (isset($event['subject'])) {
             $event['scope'] = Catalog::scope($event['panel'], $event['subject']);
         }
+        if ($event['endpoint'] === 'login' && ! isset($event['account']) && isset($details['target_account'])) {
+            $event['target_account'] = $details['target_account'];
+        }
+        if (isset($event['username'])) {
+            $event['username'] = mb_substr(preg_replace('/\pC/u', '', (string) $event['username']), 0, 128);
+        }
         $row = $event + ['status' => $status, 'reason' => $reason, 'created_at' => now()->utc(),
             'details' => json_encode($details, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE),
             'duration_ms' => (int) ((hrtime(true) - $start) / 1000000)];

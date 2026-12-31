@@ -1,44 +1,53 @@
 <script setup lang="ts">
+import { $t as tr } from "@vben/locales";
 import { useVbenForm, VbenButton, z } from "@vben/common-ui";
 const props = defineProps<{ welcome: string; size: number; busy: boolean }>();
 const emit = defineEmits<{ save: [welcome: string, size: number, reason: string] }>();
-const text = z
-    .string()
-    .trim()
-    .min(1, "请填写此项")
-    .max(64)
-    .regex(/^[\p{L}\p{N} _.\-]+$/u, "可输入文字、数字、空格和 _ . -");
-const [Form, form] = useVbenForm({
-    layout: "vertical",
-    showDefaultActions: false,
-    wrapperClass: "grid-cols-1",
-    schema: [
+import { watch, computed } from "vue";
+const schema = computed(() => {
+    const text = z
+        .string()
+        .trim()
+        .min(1, tr("business.required"))
+        .max(64, tr("business.tooLong"))
+        .regex(/^[\p{L}\p{N} _.\-]+$/u, tr("business.useLettersDigitsSpacesOr"));
+    return [
         {
             fieldName: "welcome",
             component: "VbenInput",
-            label: "工作台欢迎语",
+            label: tr("business.dashboardWelcomeMessage"),
             defaultValue: props.welcome,
             rules: text,
         },
         {
             fieldName: "size",
             component: "VbenSelect",
-            label: "字典每页条数",
+            label: tr("business.dictionaryPageSize"),
             defaultValue: String(props.size),
             componentProps: {
-                options: ["10", "20", "50"].map((value) => ({ label: value + " 条", value })),
+                options: ["10", "20", "50"].map((value) => ({
+                    label: value + tr("business.records"),
+                    value,
+                })),
             },
             rules: z.enum(["10", "20", "50"]),
         },
         {
             fieldName: "reason",
             component: "VbenInput",
-            label: "修改原因",
-            componentProps: { placeholder: "填写变更原因，请勿包含敏感信息" },
+            label: tr("business.reasonForChange"),
+            componentProps: { placeholder: tr("business.explainTheChangeWithoutSensitiveData") },
             rules: text,
         },
-    ],
+    ];
 });
+const [Form, form] = useVbenForm({
+    layout: "vertical",
+    showDefaultActions: false,
+    wrapperClass: "grid-cols-1",
+    schema: schema.value,
+});
+watch(schema, (values) => form.updateSchema(values));
 async function submit() {
     if (props.busy || !(await form.validate()).valid) return;
     const values = await form.getValues();
@@ -47,6 +56,8 @@ async function submit() {
 </script>
 <template>
     <div class="max-w-lg">
-        <Form /><VbenButton :disabled="busy" @click="submit">保存设置</VbenButton>
+        <Form /><VbenButton :disabled="busy" @click="submit">{{
+            tr("business.saveSettings")
+        }}</VbenButton>
     </div>
 </template>

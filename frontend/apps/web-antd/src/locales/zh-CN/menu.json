@@ -1,0 +1,20 @@
+{
+    "dashboard": "系统首页",
+    "home": "个人首页",
+    "profile": "个人中心",
+    "access": "用户与权限",
+    "system": "系统管理",
+    "settings": "系统设置",
+    "dictionary": "数据字典",
+    "users": "用户管理",
+    "roles": "角色管理",
+    "permissions": "权限管理",
+    "menus": "菜单管理",
+    "devices": "成员设备",
+    "operation": "操作日志",
+    "login": "登录日志",
+    "logs": "日志管理",
+    "welcome": "欢迎使用系统首页",
+    "key": "菜单语言键",
+    "invalidKey": "请输入有效的菜单语言键，如 menu.dashboard"
+}

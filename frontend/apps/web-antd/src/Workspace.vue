@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import { $t } from "@vben/locales";
 import { computed } from "vue";
 import { useAccessStore } from "@vben/stores";
 import { Page, WorkbenchQuickNav } from "@vben/common-ui";
 import { useRoute, useRouter } from "vue-router";
-import { brandName, panel, logo } from "./panel";
+import { brandName, logo } from "./panel";
 import { me, username, permissions } from "./session";
+import { english, loginName } from "./loginLocale";
 import custom from "virtual:panel-workspace";
 const route = useRoute(),
     router = useRouter(),
@@ -13,15 +15,18 @@ const colors = ["#1677ff", "#0d9488", "#7c55df", "#db8420"];
 const groups = computed(() =>
     access.accessMenus
         .filter((m) => m.children?.length)
-        .map((m, i) => ({
-            name: m.name,
-            items: m.children!.map((c) => ({
-                title: c.name,
-                icon: c.icon!,
-                url: c.path,
-                color: colors[i],
-            })),
-        })),
+        .flatMap((m, i) => {
+            const groups = m.children!.some((c) => c.children?.length) ? m.children! : [m];
+            return groups.map((group) => ({
+                name: group === m ? $t(m.name) : $t(m.name) + " / " + $t(group.name),
+                items: (group.children ?? []).map((c) => ({
+                    title: $t(c.name),
+                    icon: c.icon!,
+                    url: c.path,
+                    color: colors[i % colors.length],
+                })),
+            }));
+        }),
 );
 function go(item: { url: string }) {
     void router.push(item.url);
@@ -40,9 +45,10 @@ function go(item: { url: string }) {
                 <img :src="logo" class="size-14 rounded-xl" alt="" />
                 <div>
                     <h1 class="text-xl font-semibold">
-                        {{ me.welcome || "欢迎使用工作台" }}，{{ username }}
+                        {{ me.welcome || $t("menu.welcome") }}{{ english ? ", " : "，"
+                        }}{{ username }}
                     </h1>
-                    <p class="mt-2 text-muted-foreground">{{ brandName }} · {{ panel.name }}</p>
+                    <p class="mt-2 text-muted-foreground">{{ brandName }} · {{ loginName }}</p>
                 </div>
             </div>
             <div class="quick-links mt-4 grid gap-4 lg:grid-cols-2">

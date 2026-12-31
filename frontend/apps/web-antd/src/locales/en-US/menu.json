@@ -1,0 +1,20 @@
+{
+    "dashboard": "Dashboard",
+    "home": "Home",
+    "profile": "Profile",
+    "access": "Users & Access",
+    "system": "System Management",
+    "settings": "System Settings",
+    "dictionary": "Data Dictionary",
+    "users": "User Management",
+    "roles": "Role Management",
+    "permissions": "Permissions",
+    "menus": "Menu Management",
+    "devices": "Member Devices",
+    "operation": "Operation Logs",
+    "login": "Login Logs",
+    "logs": "Log Management",
+    "welcome": "Welcome",
+    "key": "Menu Key",
+    "invalidKey": "Enter a valid menu key, e.g. menu.dashboard"
+}

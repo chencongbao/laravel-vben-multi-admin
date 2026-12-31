@@ -11,10 +11,13 @@ export function initials(name: string) {
               : letters;
     return Array.from(chars.join("").toUpperCase()).slice(0, 2).join("") || "P";
 }
+export function themeColor(value: string) {
+    return /^(?:#[\da-f]{6}|hsl\(\d{1,3} \d{1,3}% \d{1,3}%\))$/i.test(value) ? value : "#3457d5";
+}
 export function makeLogo(data: Brand, name: string, theme: string) {
     if (data.logo_mode === "custom" && data.logo) return data.logo;
     const raw = data.logo_color || theme || data.color;
-    const color = /^#[\da-f]{6}$/i.test(raw) ? raw : "#3457d5";
+    const color = themeColor(raw);
     const text = /^[\p{L}\p{N}]{1,3}$/u.test(data.logo_text) ? data.logo_text : initials(name);
     const size = [0, 62, 48, 34][Array.from(text).length] || 42;
     const mark =

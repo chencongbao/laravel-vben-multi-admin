@@ -3,7 +3,10 @@
 namespace MultiAdminTests;
 
 use Chencongbao\LaravelVbenMultiAdmin\Contracts\AuditSink;
+use Chencongbao\LaravelVbenMultiAdmin\Management\Catalog;
 use Chencongbao\LaravelVbenMultiAdmin\MultiAdminServiceProvider;
+use Illuminate\Database\QueryException;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Laravel\Sanctum\SanctumServiceProvider;
 use MultiAdminExample\Directory;
@@ -25,6 +28,7 @@ final class ManagementTest extends TestCase
     protected function defineEnvironment($app)
     {
         $app['config']->set('database.default', 'testing');
+        $app['config']->set('database.connections.testing.foreign_key_constraints', true);
         $app['config']->set('cache.default', 'array');
         $app['config']->set('laravel-vben-multi-admin.panels', __DIR__.'/Fixtures');
         $app['config']->set('laravel-vben-multi-admin.identity_provider', Directory::class);
@@ -66,6 +70,36 @@ final class ManagementTest extends TestCase
         $this->save('roles/create', ['code' => 'viewer', 'label' => '查询角色']);
     }
 
+    public function test_panel_translation_coverage(): void
+    {
+        $root = __DIR__.'/../frontend/apps/web-antd/src/locales/';
+        foreach (['menu', 'business', 'captcha', 'permissions'] as $name) {
+            $zh = json_decode(file_get_contents($root."zh-CN/$name.json"), true, flags: JSON_THROW_ON_ERROR);
+            $en = json_decode(file_get_contents($root."en-US/$name.json"), true, flags: JSON_THROW_ON_ERROR);
+            $this->assertEqualsCanonicalizing(array_keys(Arr::dot($zh)), array_keys(Arr::dot($en)));
+        }
+        foreach (Catalog::definitions() as $key) {
+            $this->assertArrayHasKey(substr($key, strlen('permission.')), $en);
+        }
+    }
+
+    public function test_error_language_is_request_scoped(): void
+    {
+        foreach (['en-US' => 'Check your input', 'zh-CN' => '请检查输入内容', 'xx' => '请检查输入内容'] as $locale => $message) {
+            $this->withHeader('Accept-Language', $locale)->postJson($this->base.'menus/edit', [])->assertStatus(422)->assertJsonPath('message', $message)->assertHeader('Content-Language', $locale === 'en-US' ? 'en-US' : 'zh-CN');
+        }
+    }
+
+    public function test_menu_key_round_trip(): void
+    {
+        $data = ['id' => 'reports', 'active' => true, 'position' => 0];
+        foreach (['业务报表', 'menu.', 'menu.a.b', 'auth.login'] as $invalid) {
+            $this->save('menus/edit', $data + ['label' => $invalid], 422);
+        }
+        $this->save('menus/edit', $data + ['label' => 'menu.reports']);
+        $this->getJson('/api/console/menus')->assertOk()->assertJsonFragment(['title' => 'menu.reports']);
+    }
+
     public function test_grant_revoke_and_audit(): void
     {
         $this->create();
@@ -78,7 +112,7 @@ final class ManagementTest extends TestCase
         }
         $this->postJson($this->base.'roles/create', [])->assertForbidden();
         $this->withToken($this->token);
-        $this->save('menus/edit', ['id' => 'reports', 'position' => 0, 'label' => '业务报表', 'active' => false]);
+        $this->save('menus/edit', ['id' => 'reports', 'position' => 0, 'label' => 'menu.reports', 'active' => false]);
         $this->withToken($reader)->getJson('/api/console/menus')->assertExactJson([]);
         $this->getJson('/api/console/permissions')->assertExactJson(['console.reports.read']);
         $this->withToken($this->token);
@@ -104,7 +138,7 @@ final class ManagementTest extends TestCase
             $this->save('users/edit', ['id' => $id, 'label' => 'changed', 'active' => false], 403);
         }
         $this->save('users/edit', ['id' => 3, 'label' => 'changed', 'active' => false, 'subject' => 'x'], 422);
-        $this->save('menus/edit', ['id' => 'reports', 'position' => 1, 'label' => 'test', 'active' => true, 'path' => 'admin'], 422);
+        $this->save('menus/edit', ['id' => 'reports', 'position' => 1, 'label' => 'menu.test', 'active' => true, 'path' => 'admin'], 422);
         $v = $this->read('roles')['version'];
         $this->create();
         $this->save('roles/edit', ['id' => 3, 'label' => 'old', 'active' => false, 'version' => $v], 409);
@@ -205,11 +239,23 @@ final class ManagementTest extends TestCase
     {
         $foreign = DB::table('vma_roles')->insertGetId(['code' => 'outside', 'panel' => 'console', 'subject' => 'outside', 'managed' => true]);
         $this->save('roles/edit', ['id' => $foreign, 'active' => false, 'label' => 'changed'], 403);
-        $this->save('menus/edit', ['id' => 'reports', 'label' => 'restricted', 'active' => false, 'position' => 0]);
+        $this->save('menus/edit', ['id' => 'reports', 'label' => 'menu.restricted', 'active' => false, 'position' => 0]);
         $this->save('permissions/edit', ['id' => 'reports.read', 'active' => false, 'label' => 'disabled']);
         $other = $this->postJson('/api/studio/login', ['username' => 'studio', 'password' => 'preview-only'])->assertOk()->json('token');
         $this->withToken($other)->getJson('/api/studio/menus')->assertJsonPath('1.title', '报表');
         $this->getJson('/api/studio/permissions')->assertJsonFragment(['studio.reports.read']);
         $this->assertDatabaseHas('vma_roles', ['id' => $foreign, 'active' => true]);
+    }
+
+    public function test_secondary_panel_cannot_administer_catalog_and_database_rejects_cross_panel_menu(): void
+    {
+        $token = $this->postJson('/api/studio/login', ['username' => 'studio', 'password' => 'preview-only'])->assertOk()->json('token');
+        foreach (['menus', 'permissions'] as $kind) {
+            $this->withToken($token)->getJson('/api/studio/manage/'.$kind.'/read')->assertForbidden();
+            $this->postJson('/api/studio/manage/'.$kind.'/edit', [])->assertForbidden();
+        }
+        $this->assertSame(1, (int) DB::selectOne('PRAGMA foreign_keys')->foreign_keys);
+        $this->expectException(QueryException::class);
+        DB::table('vma_role_menus')->insert(['panel_id' => 'studio', 'role_id' => 1, 'menu' => 'workspace']);
     }
 }

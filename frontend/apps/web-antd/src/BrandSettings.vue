@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { loginName } from "./loginLocale";
+import { $t as tr } from "@vben/locales";
 import { computed, onMounted, ref } from "vue";
 import { Alert, Button, Input, InputPassword } from "ant-design-vue";
 import { api, permissions, username } from "./session";
@@ -16,35 +18,69 @@ const draft = ref<Brand>(),
     otp = ref(""),
     factor = ref(false),
     reason = ref("");
-const texts = [
-    ["brand", "品牌名称", "中文或默认名称", 32],
-    ["brand_en", "英文品牌名称", "留空沿用默认名称", 48],
-    ["title", "登录页主标题", "留空使用默认标题", 48],
-    ["title_en", "英文主标题", "留空沿用默认标题", 64],
-    ["subtitle", "登录页副标题", "简要介绍后台用途", 120],
-    ["subtitle_en", "英文副标题", "留空沿用默认副标题", 160],
-] as const;
-const modes = [
-    ["initials", "动态首字母"],
-    ["payment", "统一支付图标"],
-    ["custom", "自定义上传"],
-] as const;
+const texts = computed(
+    () =>
+        [
+            ["brand", tr("business.brandName"), tr("business.chineseOrDefaultName"), 32],
+            [
+                "brand_en",
+                tr("business.englishBrandName"),
+                tr("business.leaveBlankForTheDefaultName"),
+                48,
+            ],
+            [
+                "title",
+                tr("business.loginHeading"),
+                tr("business.leaveBlankForTheDefaultHeading"),
+                48,
+            ],
+            [
+                "title_en",
+                tr("business.englishHeading"),
+                tr("business.useTheDefaultHeadingIfBlank"),
+                64,
+            ],
+            [
+                "subtitle",
+                tr("business.loginSubtitle"),
+                tr("business.describeThisPanelBriefly"),
+                120,
+            ],
+            [
+                "subtitle_en",
+                tr("business.englishSubtitle"),
+                tr("business.leaveBlankForTheDefaultSubtitle"),
+                160,
+            ],
+        ] as const,
+);
+const modes = computed(
+    () =>
+        [
+            ["initials", tr("business.brandInitials")],
+            ["payment", tr("business.paymentIcon")],
+            ["custom", tr("business.customUpload")],
+        ] as const,
+);
 const previewName = computed(
     () =>
         (draft.value &&
             ((preferences.app.locale === "en-US" && draft.value.brand_en) || draft.value.brand)) ||
-        panel.name,
+        loginName.value,
 );
 const previewColor = computed(() =>
     draft.value?.color === branding.value.color
         ? preferences.theme.colorPrimary
         : draft.value?.color || "",
 );
-const assets = [
-    ["logo", "品牌 Logo", 512],
-    ["favicon", "浏览器图标", 256],
-    ["hero", "登录页宣传图", 1600],
-] as const;
+const assets = computed(
+    () =>
+        [
+            ["logo", tr("business.brandLogo"), 512],
+            ["favicon", tr("business.favicon"), 256],
+            ["hero", tr("business.loginIllustration"), 1600],
+        ] as const,
+);
 async function read() {
     error.value = success.value = password.value = otp.value = reason.value = "";
     busy.value = true;
@@ -76,7 +112,7 @@ async function pick(event: Event, key: "logo" | "favicon" | "hero", limit: numbe
             !["image/jpeg", "image/png", "image/webp"].includes(file.type) ||
             file.size > 5 * 1024 * 1024
         )
-            throw Error("请选择 5 MB 内的 PNG、JPEG 或 WebP 图片");
+            throw Error(tr("business.chooseAPNGJPEGOrWebP"));
         const img = await createImageBitmap(file);
         const canvas = document.createElement("canvas");
         const ctx = canvas.getContext("2d")!;
@@ -96,7 +132,7 @@ async function pick(event: Event, key: "logo" | "favicon" | "hero", limit: numbe
                 }
                 ratio *= 0.8;
             }
-            throw Error("请换用更小的图片");
+            throw Error(tr("business.chooseASmallerImage"));
         } finally {
             img.close();
         }
@@ -112,7 +148,7 @@ async function save() {
     busy.value = true;
     try {
         if (draft.value.logo_mode === "custom" && !draft.value.logo)
-            throw Error("请先上传品牌 Logo");
+            throw Error(tr("business.uploadALogoFirst"));
         const data = await api<Brand>("manage/brand/edit", {
             ...draft.value,
             login: username.value,
@@ -122,7 +158,7 @@ async function save() {
         });
         draft.value = { ...data };
         applyBrand(data, true);
-        success.value = "品牌设置已生效";
+        success.value = tr("business.brandUpdated");
         reason.value = "";
     } catch (e) {
         error.value = (e as Error).message;
@@ -136,14 +172,14 @@ async function save() {
     <section class="card-box grid gap-5 p-6">
         <header class="flex items-center justify-between gap-3">
             <div>
-                <h2 class="text-lg font-semibold">品牌设置</h2>
+                <h2 class="text-lg font-semibold">{{ tr("business.brandSettings") }}</h2>
                 <p class="text-muted-foreground mt-1">
-                    应用 {{ appName }}　/　{{ panel.name }}（{{
+                    {{ tr("business.application") }} {{ appName }}　/　{{ loginName }} ({{
                         panel.id
-                    }}）　·　品牌内容将在登录前公开展示。
+                    }}) {{ tr("business.brandingIsPublicBeforeSignIn") }}
                 </p>
             </div>
-            <Button :disabled="busy" @click="read">重新加载</Button>
+            <Button :disabled="busy" @click="read">{{ tr("business.reload") }}</Button>
         </header>
         <Alert v-if="error" type="error" show-icon :message="error" />
         <Alert v-if="success" type="success" show-icon :message="success" />
@@ -160,11 +196,12 @@ async function save() {
                     /></label>
                 </div>
                 <label class="flex items-center gap-3"
-                    >默认主题色<input type="color" v-model="draft.color" class="cursor-pointer" />
+                    >{{ tr("business.defaultThemeColor")
+                    }}<input type="color" v-model="draft.color" class="cursor-pointer" />
                     {{ draft.color }}</label
                 >
                 <section class="grid gap-4 border-t pt-5">
-                    <h3 class="font-medium">Logo 模式</h3>
+                    <h3 class="font-medium">{{ tr("business.logoStyle") }}</h3>
                     <div class="grid gap-3 md:grid-cols-3">
                         <button
                             v-for="[key, label] in modes"
@@ -204,28 +241,29 @@ async function save() {
                         class="flex flex-wrap items-center gap-5"
                     >
                         <label v-if="draft.logo_mode === 'initials'" class="flex items-center gap-3"
-                            >Logo 简称<Input
+                            >{{ tr("business.logoText")
+                            }}<Input
                                 style="width: 150px"
                                 v-model:value.trim="draft.logo_text"
                                 :maxlength="3"
-                                :placeholder="'自动 · ' + initials(previewName)"
+                                :placeholder="tr('business.auto') + initials(previewName)"
                         /></label>
                         <label class="flex items-center gap-2"
                             ><input
                                 type="checkbox"
                                 :checked="!draft.logo_color"
                                 @change="draft.logo_color = draft.logo_color ? '' : draft.color"
-                            />跟随主题色</label
+                            />{{ tr("business.useThemeColor") }}</label
                         >
                         <label v-if="draft.logo_color" class="flex items-center gap-2"
-                            >独立颜色<input type="color" v-model="draft.logo_color" />{{
+                            >{{ tr("business.customColor")
+                            }}<input type="color" v-model="draft.logo_color" />{{
                                 draft.logo_color
                             }}</label
                         >
                     </div>
                     <p class="text-xs text-muted-foreground">
-                        简称留空时按当前语言的品牌名称生成，也可填写 1–3
-                        个文字或数字。浏览器图标默认跟随 Logo。
+                        {{ tr("business.enter13LettersOrDigits") }}
                     </p>
                 </section>
                 <div
@@ -247,7 +285,7 @@ async function save() {
                                 class="text-primary text-xs"
                                 @click="draft[key] = ''"
                             >
-                                恢复默认
+                                {{ tr("business.restoreDefault") }}
                             </button>
                         </div>
                         <label
@@ -259,7 +297,7 @@ async function save() {
                                 class="h-20 max-w-full object-contain"
                                 :alt="name"
                             />
-                            <span v-else>＋ 选择图片</span>
+                            <span v-else>{{ tr("business.chooseImage") }}</span>
                             <input
                                 type="file"
                                 :aria-label="name"
@@ -271,25 +309,28 @@ async function save() {
                     </div>
                 </div>
                 <p class="text-muted-foreground text-xs">
-                    支持 PNG、JPEG、WebP，单张不超过 5 MB。图片会自动缩放，宣传图建议比例为 8∶5。
+                    {{ tr("business.pngJPEGOrWebPUpTo") }}
                 </p>
                 <template v-if="editable">
                     <div class="grid gap-4 border-t pt-5 md:grid-cols-2">
                         <label
-                            >修改原因<Input
+                            >{{ tr("business.reasonForChange")
+                            }}<Input
                                 required
                                 v-model:value.trim="reason"
                                 :maxlength="64"
-                                placeholder="例如 更新登录页品牌"
+                                :placeholder="tr('business.exampleUpdateLoginBranding')"
                         /></label>
                         <label
-                            >当前账号密码<InputPassword
+                            >{{ tr("business.accountPassword")
+                            }}<InputPassword
                                 required
                                 autocomplete="current-password"
                                 v-model:value="password"
                         /></label>
                         <label v-if="factor"
-                            >Google 动态验证码<Input
+                            >{{ tr("business.googleAuthenticatorCode")
+                            }}<Input
                                 required
                                 autocomplete="one-time-code"
                                 :maxlength="6"
@@ -297,9 +338,9 @@ async function save() {
                         /></label>
                     </div>
                     <div class="flex items-center gap-4">
-                        <Button type="primary" html-type="submit" :loading="busy"
-                            >保存品牌设置</Button
-                        >
+                        <Button type="primary" html-type="submit" :loading="busy">{{
+                            tr("business.saveBranding")
+                        }}</Button>
                         <span v-if="error" class="text-destructive">{{ error }}</span
                         ><span v-if="success" class="text-primary">{{ success }}</span>
                     </div>

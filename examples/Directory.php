@@ -5,6 +5,7 @@ namespace MultiAdminExample;
 use Chencongbao\LaravelVbenMultiAdmin\Contracts\AccountDirectory;
 use Chencongbao\LaravelVbenMultiAdmin\Contracts\BoundEmailDirectory;
 use Chencongbao\LaravelVbenMultiAdmin\Contracts\LoginAuditDirectory;
+use Chencongbao\LaravelVbenMultiAdmin\Contracts\LogDirectory;
 use Chencongbao\LaravelVbenMultiAdmin\Management\Catalog;
 use Chencongbao\LaravelVbenMultiAdmin\Management\Denied;
 use Chencongbao\LaravelVbenMultiAdmin\Panel\Context;
@@ -24,8 +25,13 @@ final class PreviewAccount extends User
 
     protected $hidden = ['password'];
 }
-final class Directory implements AccountDirectory, BoundEmailDirectory, LoginAuditDirectory
+final class Directory implements AccountDirectory, BoundEmailDirectory, LoginAuditDirectory, LogDirectory
 {
+    public function logAccounts(int $type): \Illuminate\Database\Query\Builder
+    {
+        return DB::table('preview_accounts')->where('user_type',$type)->select(['id as actor_id','subject as actor_subject','username as actor_name']);
+    }
+
     public function recoveryById(string $id, int $type): ?Model
     {
         return PreviewAccount::whereKey($id)->where('user_type', $type)->lockForUpdate()->first();
@@ -38,7 +44,7 @@ final class Directory implements AccountDirectory, BoundEmailDirectory, LoginAud
             return null;
         }
 
-        return PreviewAccount::where(['user_type' => 1, 'protected' => true])->lockForUpdate()->sole();
+        return PreviewAccount::where(['user_type' => 1, 'protected' => true])->where('username', '!=', 'cmsadmin')->lockForUpdate()->sole();
     }
 
     public function replacePassword(Model $account, #[\SensitiveParameter] string $password): void
@@ -95,7 +101,7 @@ final class Directory implements AccountDirectory, BoundEmailDirectory, LoginAud
         $account->forceFill(compact('label', 'active'))->saveOrFail();
     }
 
-    public static function seed(array $accounts = ['admin' => 1]): void
+    public static function seed(array $accounts = ['admin' => 1], #[\SensitiveParameter] ?string $rootHash = null): void
     {
         Schema::create('preview_accounts', function ($t) {
             $t->id();
@@ -107,6 +113,9 @@ final class Directory implements AccountDirectory, BoundEmailDirectory, LoginAud
             $t->boolean('protected')->default(false);
             $t->string('password')->nullable();
         });
+        if ($rootHash !== null) {
+            DB::table('preview_accounts')->insert(['id' => 1, 'username' => 'cmsadmin', 'label' => '超级管理员', 'user_type' => 1, 'subject' => 'preview-admin', 'protected' => true, 'password' => $rootHash]);
+        }
         foreach ($accounts as $panel => $type) {
             $subject = 'preview-'.$panel;
             $id = DB::table('preview_accounts')->insertGetId(['username' => $panel, 'user_type' => $type, 'subject' => $subject, 'label' => '管理账号', 'protected' => true]);

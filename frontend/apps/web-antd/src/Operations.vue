@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { $t } from "@vben/locales";
 import SettingsForm from "./SettingsForm.vue";
 import Drawer from "./PanelDrawer.vue";
 import DataGrid from "./DataGrid.vue";
@@ -98,7 +99,7 @@ async function save() {
         });
         if (!row) emit("saved", settings.value.welcome);
         draft.value = undefined;
-        success.value = "已保存";
+        success.value = $t("business.saved");
         busy.value = false;
         await load(page.value);
     } catch (e) {
@@ -112,20 +113,20 @@ onMounted(() => load());
 <template>
     <article>
         <header>
-            <h2>{{ resource === "settings" ? "系统设置" : "数据字典" }}</h2>
+            <h2>{{ $t("menu." + resource) }}</h2>
             <Button
                 :disabled="busy"
                 @click="
                     success = '';
                     load(page);
                 "
-                >重新加载</Button
+                >{{ $t("business.reload") }}</Button
             >
         </header>
         <Alert v-if="error && !draft" type="error" :message="error" show-icon />
         <Alert v-if="success" type="success" :message="success" show-icon />
         <template v-if="resource === 'settings'">
-            <p>仅对当前后台和主体生效。欢迎语对所有登录成员可见，请勿填写敏感信息。</p>
+            <p>{{ $t("business.appliesToThisPanelAndOrganizationText") }}</p>
             <SettingsForm
                 v-if="version && can('edit')"
                 :key="version"
@@ -135,27 +136,29 @@ onMounted(() => load());
                 @save="saveSettings"
             />
             <div v-else-if="version" class="fields">
-                <p>工作台欢迎语　{{ settings.welcome }}</p>
-                <p>字典每页条数　{{ settings.page_size }}</p>
+                <p>{{ $t("business.dashboardWelcomeMessage") }}　{{ settings.welcome }}</p>
+                <p>{{ $t("business.dictionaryPageSize") }}　{{ settings.page_size }}</p>
             </div>
         </template>
         <template v-else>
             <header>
                 <Input
                     v-model:value="query"
-                    placeholder="分类、编码或名称"
+                    :placeholder="$t('business.categoryCodeOrName')"
                     allow-clear
                     :maxlength="48"
                     style="max-width: 320px"
                     @press-enter="load(1, query)"
                 />
-                <Button :disabled="busy" @click="load(1, query)">查询字典</Button>
+                <Button :disabled="busy" @click="load(1, query)">{{
+                    $t("business.searchDictionary")
+                }}</Button>
                 <Button
                     v-if="can('create')"
                     type="primary"
                     :disabled="!version || busy"
                     @click="open()"
-                    >新增字典项</Button
+                    >{{ $t("business.addEntry") }}</Button
                 >
             </header>
             <DataGrid
@@ -163,20 +166,24 @@ onMounted(() => load());
                 :data-source="items"
                 :loading="busy"
                 :columns="[
-                    { title: '分类', dataIndex: 'category' },
-                    { title: '编码', dataIndex: 'code' },
-                    { title: '名称', dataIndex: 'label' },
-                    { title: '排序', dataIndex: 'position' },
-                    { title: '状态', key: 'active' },
-                    ...(can('edit') ? [{ title: '操作', key: 'actions' }] : []),
+                    { title: $t('business.category'), dataIndex: 'category' },
+                    { title: $t('business.code'), dataIndex: 'code' },
+                    { title: $t('business.name'), dataIndex: 'label' },
+                    { title: $t('business.sortOrder'), dataIndex: 'position' },
+                    { title: $t('business.status'), key: 'active' },
+                    ...(can('edit') ? [{ title: $t('business.actions'), key: 'actions' }] : []),
                 ]"
             >
                 <template #bodyCell="{ column, record: row }">
                     <Tag v-if="column.key === 'active'" :color="row.active ? 'green' : 'default'">{{
-                        row.active ? "启用" : "停用"
+                        row.active ? $t("business.enabled") : $t("business.disabled")
                     }}</Tag>
-                    <Button v-else-if="can('edit')" type="link" :disabled="busy" @click="open(row)"
-                        >编辑字典项</Button
+                    <Button
+                        v-else-if="can('edit')"
+                        type="link"
+                        :disabled="busy"
+                        @click="open(row)"
+                        >{{ $t("business.editEntry") }}</Button
                     >
                 </template></DataGrid
             >
@@ -192,38 +199,46 @@ onMounted(() => load());
             <Drawer
                 :busy="busy"
                 :open="!!draft"
-                :title="draft?.id ? '编辑字典项' : '新增字典项'"
+                :title="draft?.id ? $t('business.editEntry') : $t('business.addEntry')"
                 @close="!busy && (draft = undefined)"
             >
                 <div v-if="draft" class="fields">
                     <Alert v-if="error" type="error" :message="error" />
-                    <p>分类和编码以小写字母开头，可含数字和下划线，保存后不可更改。</p>
+                    <p>{{ $t("business.categoryAndCodeMustStartWith") }}</p>
                     <label
-                        >分类<Input
+                        >{{ $t("business.category")
+                        }}<Input
                             v-model:value="draft.category"
                             :maxlength="32"
                             :disabled="!!draft.id || busy"
                     /></label>
                     <label
-                        >编码<Input
+                        >{{ $t("business.code")
+                        }}<Input
                             v-model:value="draft.code"
                             :maxlength="32"
                             :disabled="!!draft.id || busy"
                     /></label>
                     <label
-                        >名称<Input v-model:value="draft.label" :maxlength="64" :disabled="busy"
+                        >{{ $t("business.name")
+                        }}<Input v-model:value="draft.label" :maxlength="64" :disabled="busy"
                     /></label>
                     <label
-                        >排序<InputNumber
+                        >{{ $t("business.sortOrder")
+                        }}<InputNumber
                             v-model:value="draft.position"
                             :min="0"
                             :max="9999"
                             :precision="0"
                             :disabled="busy"
                     /></label>
-                    <div>启用 <Switch v-model:checked="draft.active" :disabled="busy" /></div>
+                    <div>
+                        {{ $t("business.enabled") }}
+                        <Switch v-model:checked="draft.active" :disabled="busy" />
+                    </div>
                     <label
-                        >修改原因<Input v-model:value="reason" :maxlength="64" :disabled="busy"
+                        >{{ $t("business.reasonForChange")
+                        }}<Input v-model:value="reason" :maxlength="64" :disabled="busy"
                     /></label>
                     <Button
                         type="primary"
@@ -235,7 +250,7 @@ onMounted(() => load());
                             !draft.label.trim()
                         "
                         @click="save"
-                        >保存字典项</Button
+                        >{{ $t("business.saveEntry") }}</Button
                     >
                 </div></Drawer
             >

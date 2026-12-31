@@ -1,8 +1,11 @@
 <script setup lang="ts">
+import { me, locked } from "./session";
+import { $t, $te } from "@vben/locales";
 import Drawer from "./PanelDrawer.vue";
-import DataGrid from "./DataGrid.vue";
+import { ListField, ListPage, ListTable, exportCurrentPage } from "./components/list";
+import { Eye } from "@vben/icons";
 import { onMounted, onBeforeUnmount, ref, computed } from "vue";
-import { Alert, Button, Input, InputPassword, Select, Tag, Pagination } from "ant-design-vue";
+import { Alert, Button, Input, InputPassword, Select, Tag } from "ant-design-vue";
 
 type Tab = "security" | "devices" | "login" | "operation";
 type Factor = { enabled: boolean; required: boolean; revision: number };
@@ -10,6 +13,11 @@ type Pending = { qr: string; challenge: string; expires_in: number };
 type Row = {
     id?: string;
     trace?: string;
+    panel?: string;
+    organization?: string;
+    username?: string;
+    historical_name?: boolean;
+    target_account?: string;
     account: string;
     endpoint?: string;
     reason?: string;
@@ -29,6 +37,8 @@ type Row = {
 };
 const props = defineProps<{
     tab: Tab;
+    source?: string;
+    logTitle?: string;
     api: <T>(path: string, body?: object) => Promise<T>;
     username: string;
     allDevices: boolean;
@@ -43,60 +53,90 @@ const factor = ref<Factor>(),
     message = ref(""),
     selected = ref<Row>(),
     reason = ref("unused");
+const blocked = ref(false);
 const items = ref<Row[]>([]),
     page = ref(1),
+    size = ref(20),
+    canExport = ref(false),
+    more = ref(false),
+    applied = ref(""),
     total = ref(0),
     days = ref(7),
     result = ref(""),
     account = ref(""),
     trace = ref("");
+const loginName = ref(""),
+    ip = ref(""),
+    method = ref(""),
+    endpoint = ref(""),
+    from = ref(""),
+    to = ref("");
+const utcNow = () => new Date().toISOString().slice(0, 16);
 const device = computed(() => props.tab === "devices");
-const names = {
-    security: "Google 双重认证",
-    devices: props.allDevices ? "成员设备" : "设备管理",
-    login: "登录日志",
-    operation: "操作日志",
-};
-const statuses = [
-    { value: "", label: "全部结果" },
-    { value: "success", label: "成功" },
-    { value: "denied", label: "拒绝" },
-    { value: "error", label: "错误" },
-];
-const labels: Record<string, string> = {
-    session: "会话编号",
-    before: "变更前",
-    after: "变更后",
-    target: "操作对象",
-    target_account: "目标账号",
-    roles: "角色编号",
-    user_type: "账号类型",
-    revision: "授权版本",
-    count: "返回条数",
-    page: "页码",
-    total: "总数",
-    resource: "资源",
-    totp: "双重认证",
-    revoked: "撤销会话数",
-    scope: "范围",
-};
+function clientName(value?: string) {
+    return value?.replace("其他", $t("business.other")).replace("客户端", $t("business.client"));
+}
+function permissionName(id?: string) {
+    if (!id) return "—";
+    const key = "permission." + id.split(".").slice(1).join("_");
+    return $te(key) ? $t(key) + " · " + id : id;
+}
+const names = computed(() => ({
+    security: $t("business.googleTwoFactorAuthentication"),
+    devices: props.allDevices ? $t("business.memberDevices") : $t("business.devices"),
+    login: $t("business.loginLogs"),
+    operation: $t("business.operationLogs"),
+}));
+const statuses = computed(() => [
+    { value: "", label: $t("business.allResults") },
+    ...(props.tab === "login" ? [{ value: "pending", label: $t("business.otpPending") }] : []),
+    { value: "success", label: $t("business.success") },
+    { value: "denied", label: $t("business.denied") },
+    { value: "error", label: $t("business.error") },
+]);
+const labels = computed<Record<string, string>>(() => ({
+    session: $t("business.sessionID"),
+    before: $t("business.before"),
+    after: $t("business.after"),
+    target: $t("business.target"),
+    export: $t("business.exportAudit"),
+    target_panel: $t("business.targetPanel"),
+    page_size: $t("business.page"),
+    log_source: $t("business.logSource"),
+    target_account: $t("business.targetAccount"),
+    roles: $t("business.roleIDs"),
+    user_type: $t("business.accountType"),
+    revision: $t("business.authorizationRevision"),
+    count: $t("business.rowsReturned"),
+    page: $t("business.page"),
+    total: $t("business.totalCount"),
+    resource: $t("business.resource"),
+    totp: $t("business.twoFactorAuthentication"),
+    revoked: $t("business.sessionsRevoked"),
+    scope: $t("business.accessScope"),
+}));
 const columns = computed(() =>
     device.value
         ? [
-              { title: "登录设备", key: "client" },
-              { title: "账号", dataIndex: "account" },
-              { title: "来源网络", dataIndex: "network" },
-              { title: "登录时间", dataIndex: "started" },
-              { title: "最近活动", dataIndex: "seen" },
-              { title: "操作", key: "actions" },
+              { title: $t("business.device"), key: "client" },
+              { title: $t("business.account"), dataIndex: "account" },
+              { title: $t("business.network"), dataIndex: "network" },
+              { title: $t("business.signInTime"), dataIndex: "started" },
+              { title: $t("business.lastActive"), dataIndex: "seen" },
+              { title: $t("business.actions"), key: "actions" },
           ]
         : [
-              { title: "时间", dataIndex: "created_at" },
-              { title: "账号", dataIndex: "account" },
-              { title: "请求", dataIndex: "endpoint" },
-              { title: "结果", key: "status" },
-              { title: "来源网络", dataIndex: "ip" },
-              { title: "操作", key: "actions" },
+              { title: $t("business.time") + " (UTC)", dataIndex: "created_at", width: 175 },
+              ...(props.source
+                  ? [{ title: $t("business.logOrganization"), dataIndex: "organization" }]
+                  : []),
+              { title: $t("business.username"), key: "loginName", width: 130 },
+              { title: $t("business.accountID"), key: "actor", width: 94 },
+              { title: $t("business.request"), key: "request" },
+              { title: $t("business.result"), key: "status" },
+              { title: $t("business.network"), dataIndex: "ip" },
+              { title: $t("business.latency"), key: "duration", width: 86 },
+              { title: $t("business.actions"), key: "actions", width: 88, fixed: "right" as const },
           ],
 );
 let alive = true;
@@ -119,7 +159,7 @@ async function run(fn: () => Promise<void>) {
     try {
         await fn();
     } catch (e) {
-        if (alive) error.value = e instanceof Error ? e.message : "操作未完成";
+        if (alive) error.value = e instanceof Error ? e.message : $t("business.actionFailed");
     } finally {
         busy.value = false;
     }
@@ -130,28 +170,103 @@ async function read() {
         factor.value = await props.api("security/status");
         return;
     }
-    const params = new URLSearchParams({ page: String(page.value) });
-    if (!device.value) {
-        params.set("days", String(days.value));
-        if (result.value) params.set("result", result.value);
-        if (account.value.trim()) params.set("account", account.value.trim());
-        if (trace.value.trim()) params.set("trace", trace.value.trim());
-    }
-    items.value = [];
-    total.value = 0;
-    const out = await props.api<{ items: Row[]; total: number }>(
-        (device.value ? (props.allDevices ? "devices" : "profile/devices") : "logs/" + props.tab) +
-            "?" +
-            params,
-    );
-    if (alive) {
-        items.value = out.items;
-        total.value = out.total;
+    try {
+        const out = await props.api<{ items: Row[]; total: number; can_export?: boolean }>(
+            listUrl(),
+        );
+        if (alive) {
+            blocked.value = false;
+            items.value = out.items;
+            total.value = out.total;
+            canExport.value = !!out.can_export;
+            const last = Math.max(1, Math.ceil(out.total / size.value));
+            if (page.value > last) {
+                page.value = last;
+                await read();
+            }
+        }
+    } catch (e) {
+        blocked.value = [401, 403, 423].includes(Number((e as { status?: number })?.status));
+        items.value = [];
+        total.value = 0;
+        canExport.value = false;
+        throw e;
     }
 }
+function listUrl() {
+    const params = new URLSearchParams(applied.value);
+    params.set("page", String(page.value));
+    if (!device.value) params.set("page_size", String(size.value));
+    return (
+        (device.value ? (props.allDevices ? "devices" : "profile/devices") : "logs/" + props.tab) +
+        "?" +
+        params
+    );
+}
 function search() {
-    page.value = 1;
+    if (busy.value) return;
+    void run(async () => {
+        const params = new URLSearchParams();
+        if (!device.value) {
+            if (props.source) params.set("source", props.source);
+            if (days.value === 0) {
+                if (!from.value || !to.value || from.value > to.value)
+                    throw new Error($t("business.invalidLogDates"));
+                params.set("start_time", from.value.replace("T", " ") + ":00");
+                params.set("end_time", to.value.replace("T", " ") + ":59");
+            } else params.set("days", String(days.value));
+            if (loginName.value.trim()) params.set("username", loginName.value.trim());
+            if (ip.value.trim()) params.set("ip", ip.value.trim());
+            if (method.value) params.set("method", method.value);
+            if (endpoint.value.trim()) params.set("endpoint", endpoint.value.trim());
+            if (result.value) params.set("result", result.value);
+            if (account.value.trim()) params.set("account", account.value.trim());
+            if (trace.value.trim()) params.set("trace", trace.value.trim());
+        }
+
+        applied.value = params.toString();
+        page.value = 1;
+        await read();
+    });
+}
+function reset() {
+    days.value = 7;
+    loginName.value =
+        ip.value =
+        method.value =
+        endpoint.value =
+        from.value =
+        to.value =
+        result.value =
+        account.value =
+        trace.value =
+            "";
+    search();
+}
+function paginate(p: number, n: number) {
+    page.value = p;
+    size.value = n;
     void run(read);
+}
+const reload = () => run(read);
+async function download() {
+    await exportCurrentPage(
+        props.api,
+        listUrl(),
+        items.value.map((r) => r.trace!),
+        names.value[props.tab],
+        {
+            created_at: $t("business.time") + " (UTC)",
+            username: $t("business.username"),
+            account: $t("business.accountID"),
+            method: $t("business.httpMethod"),
+            endpoint: $t("business.request"),
+            status: $t("business.result"),
+            reason: $t("business.statusReason"),
+            ip: $t("business.network"),
+            duration_ms: $t("business.latency") + " (ms)",
+        },
+    );
 }
 onMounted(search);
 function submit() {
@@ -170,14 +285,14 @@ function submit() {
             otp.value = "";
             await props.api(pending.value ? "security/confirm" : "security/disable", body);
             clearSensitive();
-            emit("signedOut", "安全设置已更新，旧会话已撤销。启用验证后请等待下一组验证码再登录。");
+            emit("signedOut", $t("business.securityUpdatedSessionsRevokedWaitFor"));
         } else {
             const challenge = await props.api<Pending>("security/start", auth);
             if (!alive) return;
             pending.value = challenge;
             timer = setTimeout(() => {
                 clearSensitive();
-                error.value = "二维码已过期，请重新申请。";
+                error.value = $t("business.qrCodeExpiredGenerateANew");
             }, challenge.expires_in * 1000);
         }
     });
@@ -192,7 +307,7 @@ async function revoke() {
         selected.value = undefined;
         page.value = 1;
         await read();
-        message.value = "已撤销该设备的登录会话";
+        message.value = $t("business.sessionRevoked");
     });
 }
 function view(row: Row) {
@@ -203,18 +318,31 @@ function view(row: Row) {
     }
     void run(async () => {
         const details = await props.api<{ items: Row[] }>(
-            "logs/" + props.tab + "?days=30&trace=" + encodeURIComponent(row.trace ?? ""),
+            "logs/" +
+                props.tab +
+                "?" +
+                (props.source ? "source=" + encodeURIComponent(props.source) + "&" : "") +
+                "trace=" +
+                encodeURIComponent(row.trace ?? ""),
         );
-        if (!details.items[0]) throw new Error("该记录已不可见");
+        if (!details.items[0]) throw new Error($t("business.recordUnavailable"));
         if (alive) selected.value = details.items[0];
     });
 }
 </script>
 <template>
-    <section class="security">
-        <div class="heading">
-            <h2>{{ names[tab] }}</h2>
-            <Button v-if="!pending" :loading="busy" @click="search">刷新</Button>
+    <section :class="{ security: tab === 'security' }">
+        <div v-if="tab === 'security'" class="heading">
+            <h2>
+                {{
+                    tab === "security" || (tab === "devices" && !allDevices)
+                        ? names[tab]
+                        : $t(logTitle || "menu." + tab)
+                }}
+            </h2>
+            <Button v-if="!pending" :loading="busy" @click="search">{{
+                $t("business.refresh")
+            }}</Button>
         </div>
         <Alert v-if="error" show-icon type="error" :message="error" />
         <Alert v-if="message" show-icon type="success" :message="message" />
@@ -222,29 +350,29 @@ function view(row: Row) {
             <form v-if="factor" @submit.prevent="submit">
                 <div>
                     <Tag :color="factor.enabled ? 'green' : 'orange'">{{
-                        factor.enabled ? "已启用" : "未启用"
+                        factor.enabled ? $t("business.active") : $t("business.inactive")
                     }}</Tag
                     >{{
                         factor.required
-                            ? "本后台要求使用双重认证"
-                            : "绑定后，登录需要密码和动态验证码"
+                            ? $t("business.twoFactorAuthenticationIsRequired")
+                            : $t("business.onceEnabledSignInWithYour")
                     }}
                 </div>
                 <template v-if="pending">
                     <p>
-                        请使用 Google Authenticator 扫描二维码，再输入应用中显示的 6
-                        位验证码。二维码 5 分钟内有效，请勿截图或转发。
+                        {{ $t("business.scanWithGoogleAuthenticatorAndEnter") }}
                     </p>
                     <img
                         :src="pending.qr"
-                        alt="Google Authenticator 绑定二维码"
+                        :alt="$t('business.googleAuthenticatorQRCode')"
                         width="240"
                         height="240"
                     />
                 </template>
                 <template v-else-if="!factor.enabled || !factor.required">
                     <label
-                        >确认当前账号密码<InputPassword
+                        >{{ $t("business.confirmAccountPassword")
+                        }}<InputPassword
                             v-model:value="password"
                             autocomplete="current-password"
                             required
@@ -252,7 +380,8 @@ function view(row: Row) {
                 </template>
                 <template v-if="!factor.required || !factor.enabled">
                     <label v-if="pending || factor.enabled"
-                        >动态验证码<Input
+                        >{{ $t("business.oneTimeCode")
+                        }}<Input
                             v-model:value="otp"
                             inputmode="numeric"
                             autocomplete="one-time-code"
@@ -260,154 +389,262 @@ function view(row: Row) {
                             :maxlength="6"
                             required
                     /></label>
-                    <p>确认绑定或解绑后，所有后台会话将退出。已用过的验证码不可重复使用。</p>
+                    <p>{{ $t("business.changingTwoFactorAuthenticationSignsOut") }}</p>
                     <Button
                         type="primary"
                         :danger="factor.enabled"
                         html-type="submit"
                         :loading="busy"
                         >{{
-                            pending ? "确认绑定" : factor.enabled ? "验证并解绑" : "生成绑定二维码"
+                            pending
+                                ? $t("business.confirm")
+                                : factor.enabled
+                                  ? $t("business.verifyAndDisable")
+                                  : $t("business.generateQRCode")
                         }}</Button
                     >
-                    <Button v-if="pending" :disabled="busy" @click="clearSensitive"
-                        >关闭二维码</Button
-                    >
+                    <Button v-if="pending" :disabled="busy" @click="clearSensitive">{{
+                        $t("business.closeQRCode")
+                    }}</Button>
                 </template>
             </form>
         </template>
         <template v-else>
-            <p v-if="device">
-                {{
-                    allDevices ? "当前主体" : "当前账号"
-                }}的有效登录会话。设备名称来自客户端，撤销后该会话无法继续访问。时间为 UTC。
-            </p>
-            <template v-else>
-                <p>仅显示当前后台和主体的审计记录。来源网络已脱敏，时间为 UTC。</p>
-                <form class="filters" @submit.prevent="search">
-                    <Select
-                        v-model:value="days"
-                        :options="[1, 7, 30].map((n) => ({ value: n, label: '近 ' + n + ' 天' }))"
-                    />
-                    <Select v-model:value="result" :options="statuses" />
-                    <Input
-                        v-model:value="account"
-                        allow-clear
-                        placeholder="账号编号"
-                        :maxlength="100"
-                    />
-                    <Input
-                        v-model:value="trace"
-                        allow-clear
-                        placeholder="请求追踪号"
-                        :maxlength="36"
-                    />
-                    <Button html-type="submit" type="primary" :loading="busy">查询</Button>
-                    <Button
-                        @click="
-                            days = 7;
-                            result = account = trace = '';
-                            search();
-                        "
-                        >重置</Button
-                    >
-                </form>
-            </template>
-            <DataGrid
-                :columns="columns"
-                :row-key="device ? 'id' : 'trace'"
-                :data-source="items"
-                :loading="busy"
+            <ListPage
+                :title="device ? names[tab] : $t(logTitle || 'menu.' + tab)"
+                :description="
+                    device
+                        ? (allDevices ? $t('business.organization') : $t('business.myAccount')) +
+                          $t('business.activeSessionsDeviceNamesComeFrom')
+                        : $t('business.authorizedLogs')
+                "
+                :busy="busy"
+                :page="page"
+                :page-size="size"
+                :fixed-size="device"
+                :total="total"
+                :failed="!!error"
+                :paused="locked || blocked || !!selected"
+                :reload="reload"
+                :download="download"
+                :can-export="canExport"
+                @search="search"
+                @change="paginate"
+                @reset="reset"
             >
-                <template #bodyCell="{ column, record: r }">
-                    <template v-if="column.key === 'client'"
-                        >{{ r.client }} <Tag v-if="r.current" color="blue">当前</Tag></template
-                    >
-                    <template v-else-if="column.key === 'status'"
-                        ><Tag
-                            :color="
-                                r.status === 200
-                                    ? 'green'
-                                    : (r.status ?? 0) >= 500
-                                      ? 'red'
-                                      : 'orange'
+                <template v-if="!device" #header
+                    ><Tag color="blue">{{ source || me?.panel }}</Tag></template
+                >
+                <template v-if="!device" #filters>
+                    <ListField :label="$t('business.username')"
+                        ><Input
+                            v-model:value="loginName"
+                            allow-clear
+                            :placeholder="$t('business.username')"
+                            :maxlength="128"
+                    /></ListField>
+                    <ListField :label="$t('business.result')"
+                        ><Select v-model:value="result" :options="statuses"
+                    /></ListField>
+                    <ListField :label="$t('business.period')">
+                        <Select
+                            v-model:value="days"
+                            :options="
+                                [1, 7, 30, 0].map((n) => ({
+                                    value: n,
+                                    label:
+                                        n === 0
+                                            ? $t('business.customDates')
+                                            : n === 1
+                                              ? $t('business.lastDay')
+                                              : $t('business.last') + n + $t('business.days'),
+                                }))
                             "
-                            >{{ r.status }} ·
-                            {{
-                                r.status === 200 ? "成功" : (r.status ?? 0) >= 500 ? "错误" : "拒绝"
-                            }}</Tag
-                        ></template
-                    >
-                    <template v-else-if="column.key === 'actions'">
-                        <Button
-                            v-if="!device || (!r.current && r.revocable)"
-                            type="link"
-                            :danger="device"
-                            @click="view(r as Row)"
-                            >{{ device ? "撤销会话" : "详情" }}</Button
-                        >
-                        <span v-else>{{ r.current ? "当前会话" : "只读" }}</span>
+                        />
+                    </ListField>
+                    <template v-if="days === 0">
+                        <ListField :label="$t('business.startDate')" wide
+                            ><Input
+                                type="datetime-local"
+                                required
+                                v-model:value="from"
+                                :max="utcNow()"
+                        /></ListField>
+                        <ListField :label="$t('business.endDate')" wide
+                            ><Input
+                                type="datetime-local"
+                                required
+                                v-model:value="to"
+                                :min="from"
+                                :max="utcNow()"
+                        /></ListField>
+                    </template>
+                    <Button type="link" :aria-expanded="more" @click="more = !more">{{
+                        $t(more ? "business.lessFilters" : "business.moreFilters")
+                    }}</Button>
+                    <template v-if="more">
+                        <ListField :label="$t('business.sourceIp')"
+                            ><Input v-model:value="ip" allow-clear :maxlength="45"
+                        /></ListField>
+                        <ListField :label="$t('business.httpMethod')"
+                            ><Select
+                                v-model:value="method"
+                                :options="[
+                                    { value: '', label: $t('business.allMethods') },
+                                    { value: 'GET', label: 'GET' },
+                                    { value: 'POST', label: 'POST' },
+                                ]"
+                        /></ListField>
+                        <ListField :label="$t('business.request')" wide
+                            ><Input
+                                v-model:value="endpoint"
+                                allow-clear
+                                :placeholder="$t('business.exactEndpoint')"
+                                :maxlength="150"
+                        /></ListField>
+                        <ListField :label="$t('business.accountID')"
+                            ><Input v-model:value="account" allow-clear :maxlength="100"
+                        /></ListField>
+                        <ListField :label="$t('business.requestID')" wide
+                            ><Input v-model:value="trace" allow-clear :maxlength="36"
+                        /></ListField>
                     </template>
                 </template>
-            </DataGrid>
-            <footer>
-                共 {{ total }} 条<Pagination
-                    :current="page"
-                    :total="total"
-                    :page-size="20"
-                    :disabled="busy"
-                    :show-size-changer="false"
-                    @change="
-                        (p: number) => {
-                            page = p;
-                            run(read);
-                        }
-                    "
-                />
-            </footer>
+                <ListTable
+                    :columns="columns"
+                    :row-key="device ? 'id' : 'trace'"
+                    :data-source="items"
+                    :loading="busy"
+                >
+                    <template #bodyCell="{ column, record: r }">
+                        <template v-if="column.key === 'client'"
+                            >{{ clientName(r.client) }}
+                            <Tag v-if="r.current" color="blue">{{
+                                $t("business.current")
+                            }}</Tag></template
+                        >
+                        <template v-else-if="column.key === 'loginName'"
+                            ><button
+                                v-if="r.username"
+                                class="text-primary"
+                                :title="r.target_account ? $t('business.attemptOnly') : r.username"
+                                @click="
+                                    loginName = r.username;
+                                    search();
+                                "
+                            >
+                                {{ r.username }}</button
+                            ><span v-else>—</span></template
+                        >
+                        <template v-else-if="column.key === 'actor'">{{
+                            r.account ?? r.target_account ?? "—"
+                        }}</template>
+                        <template v-else-if="column.key === 'request'"
+                            ><span class="text-muted-foreground">{{ r.method }}</span>
+                            {{ r.endpoint }}</template
+                        >
+                        <template v-else-if="column.key === 'duration'"
+                            >{{ r.duration_ms ?? 0 }} ms</template
+                        >
+                        <template v-else-if="column.key === 'status' && r.reason === 'otp_required'"
+                            ><Tag color="blue">{{ $t("business.otpPending") }}</Tag></template
+                        >
+                        <template v-else-if="column.key === 'status'"
+                            ><Tag
+                                :color="
+                                    r.status === 200
+                                        ? 'green'
+                                        : (r.status ?? 0) >= 500
+                                          ? 'red'
+                                          : 'orange'
+                                "
+                                >{{ r.status }} ·
+                                {{
+                                    r.status === 200
+                                        ? $t("business.success")
+                                        : (r.status ?? 0) >= 500
+                                          ? $t("business.error")
+                                          : $t("business.denied")
+                                }}</Tag
+                            ></template
+                        >
+                        <template v-else-if="column.key === 'actions'">
+                            <Button
+                                v-if="!device || (!r.current && r.revocable)"
+                                :type="device ? 'link' : 'default'"
+                                :danger="device"
+                                :disabled="busy"
+                                :aria-label="$t(device ? 'business.revoke' : 'business.details')"
+                                :title="$t(device ? 'business.revoke' : 'business.details')"
+                                @click="view(r as Row)"
+                                ><template v-if="device">{{ $t("business.revoke") }}</template
+                                ><Eye v-else :size="15" class="text-primary"
+                            /></Button>
+                            <span v-else>{{
+                                r.current ? $t("business.currentSession") : $t("business.readOnly")
+                            }}</span>
+                        </template>
+                    </template>
+                </ListTable></ListPage
+            >
             <Drawer
                 :busy="busy"
                 :open="!!selected"
-                :title="device ? '撤销登录会话' : '审计详情'"
+                :title="device ? $t('business.revokeSession') : $t('business.auditDetails')"
                 @close="selected = undefined"
             >
                 <template v-if="selected">
                     <template v-if="device">
                         <p>
-                            账号 #{{ selected.account }} · {{ selected.client }} ·
+                            {{ $t("business.accountText") }}{{ selected.account }} ·
+                            {{ clientName(selected.client) }} ·
                             {{ selected.network }}
                         </p>
-                        <p>登录时间 {{ selected.started }} UTC</p>
+                        <p>{{ $t("business.signInTime") }} {{ selected.started }} UTC</p>
                         <form @submit.prevent="revoke">
                             <label
-                                >撤销原因<Select
+                                >{{ $t("business.reasonForRevocation")
+                                }}<Select
                                     v-model:value="reason"
                                     :options="[
-                                        { value: 'unused', label: '不再使用' },
-                                        { value: 'unknown', label: '陌生设备' },
-                                        { value: 'lost', label: '设备遗失' },
+                                        { value: 'unused', label: $t('business.noLongerUsed') },
+                                        { value: 'unknown', label: $t('business.unknownDevice') },
+                                        { value: 'lost', label: $t('business.lostDevice') },
                                     ]"
                             /></label>
                             <Alert v-if="error" type="error" :message="error" />
-                            <Button html-type="submit" danger type="primary" :loading="busy"
-                                >确认撤销</Button
-                            >
+                            <Button html-type="submit" danger type="primary" :loading="busy">{{
+                                $t("business.confirmRevocation")
+                            }}</Button>
                         </form>
                     </template>
                     <dl v-else>
-                        <dt>追踪号</dt>
+                        <dt>
+                            {{ $t("business.logSource") }} / {{ $t("business.logOrganization") }}
+                        </dt>
+                        <dd>{{ selected.panel }} · {{ selected.organization || "—" }}</dd>
+                        <dt v-if="selected.historical_name">{{ $t("business.legacyAccount") }}</dt>
+                        <dt>{{ $t("business.network") }}</dt>
+                        <dd>{{ selected.ip || "—" }}</dd>
+                        <dt>{{ $t("business.traceID") }}</dt>
                         <dd>{{ selected.trace }}</dd>
-                        <dt>时间 / 账号</dt>
-                        <dd>{{ selected.created_at }} UTC · #{{ selected.account }}</dd>
-                        <dt>请求 / 耗时</dt>
+                        <dt>{{ $t("business.timeAccount") }}</dt>
+                        <dd>
+                            {{ selected.created_at }} UTC · {{ selected.username || "—" }} ·
+                            {{ selected.account ?? selected.target_account ?? "—" }}
+                            <Tag v-if="selected.target_account" color="orange">{{
+                                $t("business.attemptOnly")
+                            }}</Tag>
+                        </dd>
+                        <dt>{{ $t("business.requestDuration") }}</dt>
                         <dd>
                             {{ selected.method }} {{ selected.endpoint }} ·
                             {{ selected.duration_ms }} ms
                         </dd>
-                        <dt>状态 / 原因</dt>
+                        <dt>{{ $t("business.statusReason") }}</dt>
                         <dd>{{ selected.status }} · {{ selected.reason }}</dd>
-                        <dt>权限</dt>
-                        <dd>{{ selected.permission ?? "—" }}</dd>
+                        <dt>{{ $t("business.permission") }}</dt>
+                        <dd>{{ permissionName(selected.permission) }}</dd>
                         <template v-for="(value, key) in selected.context" :key="key"
                             ><dt>{{ labels[key] ?? key }}</dt>
                             <dd>{{ value }}</dd></template
@@ -456,7 +693,7 @@ dt {
     margin-bottom: 20px;
 }
 .filters .ant-select {
-    width: 118px;
+    width: 145px;
 }
 .filters .ant-input-affix-wrapper {
     width: 180px;

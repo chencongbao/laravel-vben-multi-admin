@@ -2,6 +2,7 @@
 
 namespace Chencongbao\LaravelVbenMultiAdmin\Management;
 
+use Chencongbao\LaravelVbenMultiAdmin\Messages;
 use Chencongbao\LaravelVbenMultiAdmin\Panel\Context;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
@@ -49,7 +50,7 @@ final class Operations
                 throw new Denied('invalid_fields', 422);
             }
 
-            return ['items' => [['welcome' => $settings->welcome ?? '欢迎使用工作台', 'page_size' => $size]]];
+            return ['items' => [['welcome' => $settings->welcome ?? Messages::get('welcome'), 'page_size' => $size]]];
         }
         $query = $this->entries();
         if (($q = $data['q'] ?? '') !== '') {

@@ -13,7 +13,7 @@ abstract class Input extends FormRequest
 
     const ID = ['required', 'integer:strict', 'min:1'];
 
-    public function checked(Request $request): array
+    public function checked(Request $request, bool $catalog = false): array
     {
         $write = $request->isMethod('post');
         if ($request->getRealMethod() !== $request->method() || ($write && (! $request->isJson() || $request->query->count())) || (! $write && ! in_array($request->getContent(), ['', '[]', '{}'], true))) {
@@ -21,6 +21,9 @@ abstract class Input extends FormRequest
         }
         $data = $write ? $request->json()->all() : $request->query->all();
         $rules = $this->rules();
+        if ($catalog) {
+            $rules['target_panel'] = ['sometimes', 'string', 'regex:/^[a-z][a-z0-9-]{0,47}$/D'];
+        }
         if ($write) {
             $rules += ['version' => ['required', 'string', 'size:64'], 'reason' => self::LABEL];
         }

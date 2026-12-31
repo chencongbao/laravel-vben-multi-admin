@@ -2,6 +2,7 @@
 
 namespace Chencongbao\LaravelVbenMultiAdmin\Security;
 
+use Chencongbao\LaravelVbenMultiAdmin\Messages;
 use Chencongbao\LaravelVbenMultiAdmin\Contracts\BoundEmailDirectory;
 use Chencongbao\LaravelVbenMultiAdmin\Contracts\IdentityProvider;
 use Chencongbao\LaravelVbenMultiAdmin\Contracts\RecoveryDirectory;
@@ -65,14 +66,15 @@ final class Recovery
             $code = bin2hex(random_bytes(16));
             DB::table('vma_recovery')->updateOrInsert(['principal' => $principal], ['digest' => $hash($code), 'expires' => now()->addMinutes(15)->timestamp]);
             $trace = $event['trace'];
-            DB::afterCommit(fn () => \Illuminate\Support\defer(function () use ($email, $code, $panel, $trace, $config) {
+            $language = Messages::locale();
+            DB::afterCommit(fn () => \Illuminate\Support\defer(function () use ($email, $code, $panel, $trace, $config, $language) {
                 try {
                     if ($config) {
-                        app(PanelMailer::class)->send($config, $email, $panel['name'].' · 密码重置', "重置码 $code ，15 分钟内有效，请勿转发。");
+                        app(PanelMailer::class)->send($config, $email, $panel['name'].' · '.Messages::get('resetTitle', [], $language), Messages::get('resetBody', [], $language)."\n".$code);
 
                         return;
                     }
-                    Mail::to($email)->send(new RecoveryMail($panel['name'], $code));
+                    Mail::to($email)->send(new RecoveryMail($panel['name'], $code, $language));
                 } catch (Throwable) {
                     error_log('Multi-admin recovery delivery failed '.$trace);
                 }

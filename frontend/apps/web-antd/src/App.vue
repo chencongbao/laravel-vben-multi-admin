@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import ScreenLock from "./ScreenLock.vue";
+import { locked } from "./session";
 import { ConfigProvider, theme } from "ant-design-vue";
 import enUS from "ant-design-vue/es/locale/en_US";
 import zhCN from "ant-design-vue/es/locale/zh_CN";
@@ -12,6 +14,6 @@ const { isDark, locale } = usePreferences();
             algorithm: isDark ? theme.darkAlgorithm : theme.defaultAlgorithm,
             token: { colorPrimary: preferences.theme.colorPrimary },
         }"
-        ><RouterView
+        ><ScreenLock v-if="locked" /><RouterView v-else
     /></ConfigProvider>
 </template>

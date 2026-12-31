@@ -91,6 +91,10 @@ final class GatewayTest extends TestCase
             $t->string('subject')->nullable();
         });
         $this->loadMigrationsFrom(__DIR__.'/../vendor/laravel/sanctum/database/migrations');
+        // A new host starts with an empty registry, separate from the five-panel fixture.
+        if ($this->name() === 'test_scaffold_is_non_destructive_and_rejects_overlaps') {
+            $this->app->instance(Registry::class, new Registry($this->root.'/new-panels'));
+        }
         $this->loadMigrationsFrom(__DIR__.'/../database/migrations');
         foreach (app(Registry::class)->all() as $id => $p) {
             DB::table('accounts')->insert(['name' => $id, 'user_type' => $p['user_type'], 'subject' => '10']);
@@ -242,7 +246,18 @@ final class GatewayTest extends TestCase
         $this->artisan('multi-admin:install')->assertSuccessful();
         $this->assertSame('自定义', (new Registry($root))->get('admin')['name']);
         $this->artisan('multi-admin:make MerchantAgent --user-type=3 --path=/partner --label=代理')->assertSuccessful();
+        $this->artisan('multi-admin:sync-catalog')->assertSuccessful();
+        $this->assertDatabaseCount('vma_panels', 2);
+        $this->assertDatabaseHas('vma_permission_menus', ['panel_id'=>'merchant-agent', 'menu'=>'workspace', 'permission'=>'workspace.read']);
+        $this->assertDatabaseHas('vma_permissions', ['panel_id'=>'admin','code'=>'audit.merchant-agent.login']);
+        $this->assertDatabaseCount('vma_user_roles', 0);
         $panel = (new Registry($root))->get('merchant-agent');
+        $admin = (new Registry($root))->get('admin');
+        $this->assertSame(['admin', 'merchant-agent'], array_keys($admin['log_sources']));
+        $this->assertSame('代理', $admin['log_sources']['merchant-agent']['name']);
+        $this->assertArrayHasKey('audit.merchant-agent.login', $admin['permissions']);
+        $this->assertArrayHasKey('audit.merchant-agent.operation', $admin['permissions']);
+        $this->assertArrayNotHasKey('audit.merchant-agent.login', $panel['permissions']);
         $this->assertFalse($panel['management']);
         $this->assertSame('/partner', $panel['path']);
         foreach (['Other --user-type=3', 'Other --user-type=4 --path=/api/admin', 'Other --user-type=4 --path=/admin/extra', 'Other --user-type=4 --path=/vendor/multi-admin', 'Other --user-type=4 --api-prefix=/other', '../Other --user-type=5'] as $args) {

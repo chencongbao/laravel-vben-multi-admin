@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { defineConfig } from "@vben/vite-config";
 export default defineConfig(async () => ({
@@ -31,12 +31,42 @@ export default defineConfig(async () => ({
                     };
                 },
                 resolveId(id: string) {
+                    if (id === "virtual:panel-locales") return "\0panel-locales";
                     if (id === "virtual:panel-workspace") return "\0panel-workspace";
                 },
                 load(id: string) {
-                    if (id !== "\0panel-workspace") return;
+                    if (id !== "\0panel-workspace" && id !== "\0panel-locales") return;
                     const panel = process.env.VMA_PANEL ?? "admin";
                     if (!/^[a-z][a-z0-9-]{0,47}$/.test(panel)) throw new Error("Invalid panel");
+                    if (id === "\0panel-locales") {
+                        const messages = Object.fromEntries(
+                            ["zh-CN", "en-US"].map((lang) => {
+                                return [
+                                    lang,
+                                    Object.fromEntries(
+                                        ["menu", "business", "permissions"].map((group) => {
+                                            const file = resolve(
+                                                process.cwd(),
+                                                "src/panels",
+                                                panel,
+                                                "locales",
+                                                lang,
+                                                group + ".json",
+                                            );
+                                            this.addWatchFile(file);
+                                            return [
+                                                group,
+                                                existsSync(file)
+                                                    ? JSON.parse(readFileSync(file, "utf8"))
+                                                    : {},
+                                            ];
+                                        }),
+                                    ),
+                                ];
+                            }),
+                        );
+                        return "export default " + JSON.stringify(messages);
+                    }
                     const path = resolve(process.cwd(), "src/panels", panel, "Workspace.vue");
                     return existsSync(path)
                         ? "export { default } from " + JSON.stringify(path)

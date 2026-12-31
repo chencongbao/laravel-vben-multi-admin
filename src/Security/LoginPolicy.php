@@ -1,0 +1,88 @@
+<?php
+
+namespace Chencongbao\LaravelVbenMultiAdmin\Security;
+
+use Chencongbao\LaravelVbenMultiAdmin\Contracts\IdentityProvider;
+use Chencongbao\LaravelVbenMultiAdmin\Management\Catalog;
+use Chencongbao\LaravelVbenMultiAdmin\Management\Denied;
+use Chencongbao\LaravelVbenMultiAdmin\Panel\Context;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Str;
+
+final class LoginPolicy
+{
+    private const DEFAULTS = ['enabled' => true, 'risk' => true, 'require_totp' => false, 'mode' => 'random', 'types' => ['SLIDER_V2', 'CURVE2', 'ROTATE', 'PUZZLE'], 'ttl' => 90, 'proof_ttl' => 120, 'failures' => 5, 'minutes' => 10];
+
+    public static function scope(string $id): string
+    {
+        return Catalog::scope($id, strtolower(trim(config('app.name', ''))));
+    }
+
+    public static function available(array $p): array
+    {
+        $all = ['SLIDER_V2', 'CURVE2', 'ROTATE', 'PUZZLE', 'SLIDER', 'CONCAT', 'WORD_IMAGE_CLICK', 'RISE', 'DRAW', 'CURVE', 'CURVE3', 'ANGLE'];
+        if (function_exists('imagettftext') && is_readable($p['captcha_font'] ?? '')) {
+            array_push($all, 'SCRATCH', 'ICON', 'ORDER', 'MEANING');
+        }
+
+        return $all;
+    }
+
+    public static function read(array $p): array
+    {
+        $row = DB::table('vma_login_policies')->where('scope', self::scope($p['id']))->first();
+        $policy = $row ? json_decode($row->content, true, 16, JSON_THROW_ON_ERROR) : self::DEFAULTS;
+        $policy['require_totp'] = $p['require_totp'] || $policy['require_totp'];
+
+        return ['version' => $row->version ?? 'initial'] + $policy;
+    }
+
+    public static function handle(Request $r, array $p, Context $ctx, Factors $factor, IdentityProvider $identity, string $endpoint, array &$event, array &$details): array
+    {
+        $edit = $endpoint === 'manage/security/edit';
+        $prefix = $ctx->panel.'.manage.';
+        $event['permission'] = $prefix.'security.'.($edit ? 'edit' : 'read');
+        if (array_diff([$event['permission'], $prefix.'security.read', $prefix.'settings.read'], $ctx->permissions) || ($p['security_subject'] ?? $p['super_admin_subject'] ?? null) !== $ctx->subject) {
+            throw new Denied('missing_permission');
+        }
+        if (strlen($r->getContent()) > 131072) {
+            throw new Denied('invalid_size', 422);
+        }
+        $input = Fields::check($r, $endpoint);
+        $current = self::read($p);
+        $meta = ['available' => self::available($p), 'mandatory' => $p['require_totp']];
+        if ($endpoint === 'manage/security/read') {
+            return $current + $meta;
+        }
+        if (! $edit) {
+            if (! RateLimiter::attempt('vma:preview:'.$ctx->panel.':'.$ctx->account, 60, fn () => true, 60)) {
+                throw new Denied('rate_limited', 429);
+            }
+            if (isset($input['type']) && ! in_array($input['type'], $meta['available'], true)) {
+                throw new Denied('invalid_type', 422);
+            }
+
+            return LoginCaptcha::run($r, $p, $current, $input, 'preview:'.$ctx->account);
+        }
+        if ($input['version'] !== $current['version']) {
+            throw new Denied('stale_policy', 409);
+        }
+        if (array_diff($input['types'], $meta['available']) || ($input['mode'] === 'fixed' && count($input['types']) !== 1) || ($input['mode'] === 'smart' && ! $input['risk']) || ($p['require_totp'] && ! $input['require_totp'])) {
+            throw new Denied('invalid_policy', 422);
+        }
+        if (RateLimiter::tooManyAttempts('vma:otp:'.$ctx->panel.':'.$ctx->account, 5)) {
+            throw new Denied('rate_limited', 429);
+        }
+        $factor->reauthenticate($identity, $input);
+        $content = array_intersect_key($input, self::DEFAULTS);
+        $version = (string) Str::uuid();
+        DB::table('vma_login_policies')->updateOrInsert(['scope' => self::scope($ctx->panel)], ['version' => $version, 'content' => json_encode($content, JSON_THROW_ON_ERROR)]);
+        $details['before'] = $current;
+        $details['after'] = ['version' => $version] + $content;
+        $details['reason'] = $input['reason'];
+
+        return $details['after'] + $meta;
+    }
+}

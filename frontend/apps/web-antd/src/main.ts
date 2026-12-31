@@ -27,7 +27,10 @@ async function start() {
             transition: { enable: false },
         },
     });
-    updatePreferences({ app: { authPageLayout: "panel-right" }, widget: { languageToggle: true } });
+    updatePreferences({
+        app: { authPageLayout: "panel-right", enablePreferences: false },
+        widget: { languageToggle: true, refresh: true },
+    });
     await startBrand();
     const { bootstrap } = await import("./bootstrap");
     await bootstrap();

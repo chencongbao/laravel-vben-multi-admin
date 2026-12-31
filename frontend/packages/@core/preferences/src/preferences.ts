@@ -147,6 +147,10 @@ class PreferenceManager {
       mergedPreference.app.locale = cachedLocale;
     }
     const cachedTheme = (cachedPreferences as Partial<Preferences>).theme;
+    const mode = cachedTheme?.mode;
+    if (mode === 'light' || mode === 'dark' || mode === 'auto') {
+      mergedPreference.theme.mode = mode;
+    }
     const selected = COLOR_PRESETS.find(
       (item) =>
         item.type === cachedTheme?.builtinType &&
@@ -235,7 +239,11 @@ class PreferenceManager {
     // 根据更新的值执行更新
     this.handleUpdates(updates);
 
-    // 保存到缓存（fire-and-forget，通过 debounce 控制频率）
+    // 切换语言或主题后可能立即刷新，跳过普通偏好设置的防抖延迟。
+    if (this.isInitialized && (updates.app?.locale || updates.theme?.mode)) {
+      void this.saveToCache();
+      return;
+    }
     this.debouncedSave();
   };
 

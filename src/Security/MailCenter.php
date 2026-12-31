@@ -2,6 +2,7 @@
 
 namespace Chencongbao\LaravelVbenMultiAdmin\Security;
 
+use Chencongbao\LaravelVbenMultiAdmin\Messages;
 use Chencongbao\LaravelVbenMultiAdmin\Contracts\AccountDirectory;
 use Chencongbao\LaravelVbenMultiAdmin\Contracts\BoundEmailDirectory;
 use Chencongbao\LaravelVbenMultiAdmin\Contracts\IdentityProvider;
@@ -118,11 +119,11 @@ final class MailCenter
                     }
                     $code = (string) random_int(10000000, 99999999);
                     DB::table('vma_mailboxes')->updateOrInsert($key, ['pending' => Crypt::encryptString($data['email']), 'expires' => now()->addMinutes(10)->timestamp, 'digest' => self::lookup($scope, $account.':'.$code)]);
-                    $title = '邮箱绑定验证码';
-                    $body = "验证码为 $code ，10 分钟内有效。请在本人登录的后台核对邮箱后输入，请勿告知其他人。";
+                    $title = Messages::get('verifyTitle');
+                    $body = Messages::get('verifyBody',['code'=>$code]);
                 } else {
-                    $title = 'SMTP 测试邮件';
-                    $body = '邮件服务连接测试。收到此邮件表示本次测试邮件已送达。';
+                    $title = Messages::get('testTitle');
+                    $body = Messages::get('testBody');
                 }
                 $delivery = fn () => app(PanelMailer::class)->send($config, $data['email'], $title, $body);
             }

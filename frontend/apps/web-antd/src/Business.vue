@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { $t as tr } from "@vben/locales";
+import SecuritySettings from "./SecuritySettings.vue";
+import { panel } from "./panel";
 import BrandSettings from "./BrandSettings.vue";
 import MailCenter from "./MailCenter.vue";
 import { ref, computed } from "vue";
@@ -17,7 +20,17 @@ import {
     refresh,
     signedOut,
 } from "./session";
-const setting = ref("general");
+const lastSetting = history.state?.vmaSetting;
+const setting = ref(
+    ["brand", "smtp", "security"].includes(lastSetting) &&
+        permissions.value.includes(panel.id + ".manage." + lastSetting + ".read")
+        ? lastSetting
+        : "general",
+);
+function selectSetting(key: string) {
+    setting.value = key;
+    history.replaceState({ ...history.state, vmaSetting: key }, "");
+}
 const route = useRoute();
 const section = computed(() => modulesAllowed.value.find((m) => m.id === route.meta.module)?.id);
 const tab = computed(() => allowedSecurity.value.find((m) => m.id === route.meta.module)?.id);
@@ -30,9 +43,12 @@ function saved(value: string) {
         <div v-if="section === 'settings'" class="flex flex-wrap gap-5 border-b mb-4">
             <button
                 v-for="t in [
-                    { key: 'general', name: '常规设置' },
-                    { key: 'brand', name: '品牌设置' },
-                    { key: 'smtp', name: 'SMTP 邮件服务' },
+                    { key: 'general', name: tr('business.generalSettings') },
+                    { key: 'brand', name: tr('business.brandSettings') },
+                    ...(panel.login_captcha
+                        ? [{ key: 'security', name: tr('business.securitySettings') }]
+                        : []),
+                    { key: 'smtp', name: tr('business.smtpSettings') },
                 ].filter(
                     (t) =>
                         t.key === 'general' ||
@@ -41,13 +57,20 @@ function saved(value: string) {
                 :key="t.key"
                 class="py-3"
                 :class="setting === t.key ? 'border-b-2 border-primary text-primary' : ''"
-                @click="setting = t.key"
+                @click="selectSetting(t.key)"
             >
                 {{ t.name }}
             </button>
         </div>
-        <BrandSettings
+        <SecuritySettings
             v-if="
+                section === 'settings' &&
+                setting === 'security' &&
+                permissions.includes(me.panel + '.manage.security.read')
+            "
+        />
+        <BrandSettings
+            v-else-if="
                 section === 'settings' &&
                 setting === 'brand' &&
                 permissions.includes(me.panel + '.manage.brand.read')
@@ -63,7 +86,9 @@ function saved(value: string) {
         />
         <Security
             v-else-if="tab"
-            :key="tab"
+            :key="route.path"
+            :source="typeof route.meta.logSource === 'string' ? route.meta.logSource : undefined"
+            :log-title="String(route.meta.title)"
             :tab="tab"
             :api="api"
             :username="username"

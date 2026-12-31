@@ -2,6 +2,7 @@
 
 namespace Chencongbao\LaravelVbenMultiAdmin\Frontend;
 
+use Chencongbao\LaravelVbenMultiAdmin\Management\PanelStore;
 use Chencongbao\LaravelVbenMultiAdmin\Panel\Registry;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\File;
@@ -62,8 +63,18 @@ abstract class Scaffold extends Command
                         }
                         Registry::checkPaths($p, $other);
                     }
-                    if (file_exists($target) || ! rename($stage.'/'.$name, $target)) {
+                    $created = $stage.'/'.$name;
+                    if (file_exists($target) || ! rename($created, $target)) {
                         throw new RuntimeException('Cannot install panel');
+                    }
+                    try {
+                        $panels = (new Registry($root))->all();
+                        PanelStore::install($panels);
+                    } catch (Throwable $failure) {
+                        if (! rename($target, $created)) {
+                            throw new RuntimeException('Database sync failed. Check the new panel directory.');
+                        }
+                        throw new RuntimeException('Catalog sync failed. Check migrations and panel identity.', previous: $failure);
                     }
                 } finally {
                     fclose($lock);
@@ -72,6 +83,8 @@ abstract class Scaffold extends Command
                 File::deleteDirectory($stage);
             }
             $this->info("Created $name. Configure identity and permissions before use. No accounts created.");
+
+            $this->info("Admin audit permissions: admin.audit.$id.operation, admin.audit.$id.login. No role grants changed.");
 
             return self::SUCCESS;
         } catch (Throwable $e) {

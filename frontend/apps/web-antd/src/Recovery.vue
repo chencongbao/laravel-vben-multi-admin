@@ -44,12 +44,12 @@ async function submit() {
             sent.value = true;
         }
     } catch (e) {
-        const msg = (e as Error).message;
-        if (msg.includes("操作频繁"))
+        const status = (e as { status?: number }).status;
+        if (status === 429)
             message.value = en.value
                 ? "Too many requests. Try again in a minute."
                 : "操作频繁，请稍后再试。";
-        else if (msg.includes("服务暂不可用"))
+        else if (!status || status >= 500)
             message.value = en.value
                 ? "Recovery is unavailable. Contact the administrator."
                 : "暂未开通邮箱找回或服务不可用，请联系管理员。";

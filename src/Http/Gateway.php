@@ -2,6 +2,8 @@
 
 namespace Chencongbao\LaravelVbenMultiAdmin\Http;
 
+use Chencongbao\LaravelVbenMultiAdmin\Messages;
+use Chencongbao\LaravelVbenMultiAdmin\Panel\PanelLabels;
 use Chencongbao\LaravelVbenMultiAdmin\Contracts\AccountDirectory;
 use Chencongbao\LaravelVbenMultiAdmin\Contracts\IdentityProvider;
 use Chencongbao\LaravelVbenMultiAdmin\Contracts\LoginAuditDirectory;
@@ -16,6 +18,8 @@ use Chencongbao\LaravelVbenMultiAdmin\Panel\Registry;
 use Chencongbao\LaravelVbenMultiAdmin\Security\Devices;
 use Chencongbao\LaravelVbenMultiAdmin\Security\Factors;
 use Chencongbao\LaravelVbenMultiAdmin\Security\Fields;
+use Chencongbao\LaravelVbenMultiAdmin\Security\LoginCaptcha;
+use Chencongbao\LaravelVbenMultiAdmin\Security\LoginPolicy;
 use Chencongbao\LaravelVbenMultiAdmin\Security\Logs;
 use Chencongbao\LaravelVbenMultiAdmin\Security\MailCenter;
 use Chencongbao\LaravelVbenMultiAdmin\Security\Recovery;
@@ -43,7 +47,12 @@ final class Gateway
         $audit = function (int $status, string $reason) use (&$event, &$details, $start) {
             Audit::record($event, $details, $start, $status, $reason);
         };
+        $browser = $request->headers->has('X-VMA-Session');
+        $cookie = null;
         try {
+            if ($browser) {
+                BrowserSession::check($request);
+            }
             // Count denied attempts even when the application uses a database cache.
             $login = $endpoint === 'login' || str_starts_with($endpoint, 'password/');
             $bucket = 'vma:'.$panelId.':'.($login ? 'login' : 'api').':'.$request->ip();
@@ -53,7 +62,19 @@ final class Gateway
             if (str_starts_with($endpoint, 'security/') && $request->isMethod('post') && ! RateLimiter::attempt('vma:factor:'.$panelId.':'.$request->ip(), 8, fn () => true, 60)) {
                 throw new Denied('rate_limited', 429);
             }
-            [$status,$data] = DB::transaction(function () use ($panel, $request, $endpoint, &$event, &$details, $audit) {
+            if ($panel['login_captcha'] ?? false) {
+                $policy = LoginPolicy::read($panel);
+                $panel['require_totp'] = $policy['require_totp'];
+                $request->attributes->set('vma.policy', $policy);
+            }
+            if ($endpoint === 'login' && isset($policy) && ! $policy['enabled'] && $request->json('otp') !== null && $request->json('captcha_token') === null) {
+                throw new Denied('otp_challenge_required', 428);
+            }
+            if ($endpoint === 'login' && ($panel['login_captcha'] ?? false) === true && ($policy['enabled'] || $request->json('captcha_token') !== null)) {
+                app(LoginCaptcha::class)->verify($request, $panelId);
+                $details['captcha'] = true;
+            }
+            [$status,$data] = DB::transaction(function () use ($panel, $request, $endpoint, &$event, &$details, $audit, $browser, &$cookie) {
                 // Lock before the first consistent read, so a queued writer sees the latest grants.
                 if (str_starts_with($endpoint, 'manage/') && $request->isMethod('post')) {
                     Catalog::lock(hash('sha256', 'write:'.$panel['id']));
@@ -61,6 +82,14 @@ final class Gateway
                 [$status,$reason,$data] = $this->dispatch($request, $panel, $endpoint, $event, $details);
                 if ($status !== 200) {
                     throw new Denied($reason, $status);
+                }
+                if ($browser && $endpoint === 'login' && isset($data['token'])) {
+                    $nonce = bin2hex(random_bytes(32));
+                    $cookie = BrowserSession::issue($request, $panel, $data['token'], $nonce, $request->json('username'));
+                    unset($data['token']);
+                    $data['session_key'] = $nonce;
+                } elseif ($browser && in_array($endpoint, ['logout', 'security/password', 'security/confirm', 'security/disable'], true)) {
+                    $cookie = BrowserSession::cookie($request, $panel);
                 }
                 $audit(200, $reason);
 
@@ -98,8 +127,13 @@ final class Gateway
             }
         }
 
-        return response()->json($status === 200 ? $data : ['message' => 'Request denied', 'trace' => $trace], $status)
-            ->header('X-Request-Id', $trace)->header('Cache-Control', 'no-store');
+        $response = response()->json($status === 200 ? $data : ['message' => Messages::error($status), 'trace' => $trace], $status)
+            ->header('Content-Language',Messages::locale())->header('X-Request-Id', $trace)->header('Cache-Control', 'no-store');
+        if ($status === 200 && $cookie) {
+            $response->headers->setCookie($cookie);
+        }
+
+        return $response;
     }
 
     private function dispatch(Request $r, array $p, string $endpoint, array &$event, array &$details): array
@@ -111,7 +145,7 @@ final class Gateway
         }
         if ($login) {
             $input = $r->all();
-            if (! $r->isJson() || $r->query->count() || array_diff_key($input, ['username' => 1, 'password' => 1, 'otp' => 1]) ||
+            if (! $r->isJson() || $r->query->count() || array_diff_key($input, ['username' => 1, 'password' => 1, 'otp' => 1] + (($p['login_captcha'] ?? false) ? ['captcha_token' => 1] : [])) ||
                 Validator::make($input, ['username' => 'required|string|max:128', 'password' => 'required|string|max:512', 'otp' => ['sometimes', 'string', 'regex:/^[0-9]{6}$/D']])->fails()) {
                 return [422, 'invalid_form', null];
             }
@@ -121,10 +155,11 @@ final class Gateway
                 if ($target && (int) $target->user_type === $p['user_type'] && ($owner = $this->identity->activeSubject($target)) !== null && trim($owner) !== '') {
                     $event['subject'] = $owner;
                     $details['target_account'] = (string) $target->getAuthIdentifier();
+                    $event['username'] = $target->username;
                 }
             }
         } else {
-            $bearer = $r->bearerToken();
+            $bearer = $r->headers->has('X-VMA-Session') ? BrowserSession::read($r, $p) : $r->bearerToken();
             if (! $bearer) {
                 return [401, 'missing_token', null];
             }
@@ -155,14 +190,20 @@ final class Gateway
             return [401, 'inactive_subject', null];
         }
         $event['subject'] = $subject;
+        $event['username'] = $user->username;
         if (($login || (str_starts_with($endpoint, 'security/') && $r->isMethod('post'))) && RateLimiter::tooManyAttempts('vma:otp:'.$id.':'.$event['account'], 5)) {
             throw new Denied('rate_limited', 429);
         }
         $scope = Catalog::scope($id, $subject);
         $factor = new Factors($user, $p, $login, $r->isMethod('post'));
         $details['totp'] = $factor->enabled();
+        $superAdmin = $event['account'] === '1' && Catalog::isSuperAdmin($p, $subject, $user);
+        $details['super_admin'] = $superAdmin;
         $abilities = ['panel:'.$id, 'subject:'.hash('sha256', $subject)];
         if ($login) {
+            if (($p['login_captcha'] ?? false) && $factor->enabled() && ! isset($input['otp'])) {
+                return [200, 'otp_required', ['otp_challenge' => LoginCaptcha::continueWithOtp($r, $id)]];
+            }
             $ttl = (int) config('laravel-vben-multi-admin.token_minutes');
             if ($ttl < 1) {
                 return [503, 'invalid_ttl', null];
@@ -188,7 +229,8 @@ final class Gateway
         if ($factor->limited()) {
             $abilities[] = 'enroll-only';
         }
-        if ($token->abilities !== $abilities || $token->name !== 'multi-admin:'.$id) {
+        $locked = $token->abilities === [...$abilities, 'screen-locked'];
+        if ((! $locked && $token->abilities !== $abilities) || $token->name !== 'multi-admin:'.$id) {
             return [401, 'scope_mismatch', null];
         }
         $device = new Devices($scope, $event['account'], $token);
@@ -198,6 +240,29 @@ final class Gateway
             $token->delete();
 
             return [200, 'signed_out', ['ok' => true]];
+        }
+        if ($locked) {
+            if ($endpoint === 'me') {
+                return [200, 'screen_locked', ['locked' => true, 'panel' => $id, 'path' => $p['path'], 'username' => $r->attributes->get('vma.login'), 'otp_required' => $factor->enabled()]];
+            }
+            if ($endpoint !== 'security/unlock') {
+                throw new Denied('screen_locked', 423);
+            }
+            $event['permission'] = $id.'.self.security/unlock';
+            $factor->reauthenticate($this->identity, Fields::check($r, $endpoint));
+            $token->forceFill(['abilities' => $abilities])->saveOrFail();
+
+            return [200, 'screen_unlocked', ['locked' => false]];
+        }
+        if ($endpoint === 'security/unlock') {
+            throw new Denied('not_locked', 409);
+        }
+        if ($endpoint === 'security/lock') {
+            $event['permission'] = $id.'.self.security/lock';
+            Fields::check($r, $endpoint);
+            $token->forceFill(['abilities' => [...$abilities, 'screen-locked']])->saveOrFail();
+
+            return [200, 'screen_locked', ['locked' => true, 'otp_required' => $factor->enabled()]];
         }
         if ($factor->limited() && ! in_array($endpoint, ['me', 'security/status', 'security/start', 'security/confirm'], true)) {
             throw new Denied('enrollment_required');
@@ -209,20 +274,47 @@ final class Gateway
                 Catalog::lock($scope);
             }
             $details['revision'] = Catalog::revision($scope);
-            $p = Catalog::resolve($p, $scope);
         }
-        $granted = DB::table('vma_roles as r')
-            ->join('vma_user_roles as u', 'u.role_id', '=', 'r.id')
-            ->join('vma_role_permissions as g', 'g.role_id', '=', 'r.id')
-            ->where(['r.panel' => $id, 'r.subject' => $subject, 'r.active' => true, 'u.account' => $event['account']])
-            ->get(['r.panel', 'r.subject', 'u.account', 'g.permission', 'r.id', 'r.menu_paths'])
-            ->filter(fn ($grant) => $grant->panel === $id && $grant->subject === $subject && $grant->account === $event['account'])
-            ->values();
-        $menuGrants = $granted->groupBy('permission');
-        $details['roles'] = $granted->pluck('id')->unique()->values()->all();
-        $granted = $granted->pluck('permission')->unique()->sort()->values()->all();
-        $permissions = array_values(array_intersect(array_map(fn ($key) => $id.'.'.$key, array_keys($p['permissions'])), $granted));
+        $p = Catalog::resolve($p, $scope);
+        if ($id !== 'admin' && (isset($this->registry->all()['admin']) || $p['user_type'] !== 1)) {
+            foreach (['permissions', 'menus'] as $resource) {
+                unset($p['permissions']["manage.$resource.read"], $p['permissions']["manage.$resource.edit"]);
+            }
+        }
+        $registered = array_map(fn ($key) => $id.'.'.$key, array_keys($p['permissions']));
+        if ($superAdmin) {
+            $details['roles'] = [];
+            $granted = array_unique([...$registered, ...array_map(fn ($key) => $id.'.'.$key, $p['delegable'] ?? [])]);
+            $permissions = $registered;
+        } else {
+            $granted = DB::table('vma_roles as r')
+                ->join('vma_user_roles as u', 'u.role_id', '=', 'r.id')
+                ->join('vma_role_permissions as g', 'g.role_id', '=', 'r.id')
+                ->where(['r.panel' => $id, 'r.subject' => $subject, 'r.active' => true, 'u.account' => $event['account']])
+                ->get(['r.panel', 'r.subject', 'u.account', 'g.permission', 'r.id', 'r.menu_paths'])
+                ->filter(fn ($grant) => $grant->panel === $id && $grant->subject === $subject && $grant->account === $event['account'])
+                ->values();
+            $restricted = $granted->whereNotNull('menu_paths')->pluck('id')->unique();
+            $roleMenus = DB::table('vma_role_menus')->where('panel_id', $id)->whereIn('role_id', $restricted)->get()->groupBy('role_id');
+            $menuGrants = $granted->groupBy('permission');
+            $details['roles'] = $granted->pluck('id')->unique()->values()->all();
+            $granted = $granted->pluck('permission')->unique()->sort()->values()->all();
+            $permissions = array_values(array_intersect($registered, $granted));
+        }
+        $canShow = static function (string $permission, string $path) use ($superAdmin, $id, $permissions, &$menuGrants, &$roleMenus): bool {
+            $key = $id.'.'.$permission;
+            if (!in_array($key, $permissions, true)) {
+                return false;
+            }
+
+            return $superAdmin || $menuGrants->get($key)->contains(fn ($role) => $role->menu_paths === null
+                || (in_array($path, json_decode($role->menu_paths, true, flags: JSON_THROW_ON_ERROR), true)
+                    && $roleMenus->get($role->id, collect())->containsStrict('menu', $path)));
+        };
         $context = new Context($id, $event['account'], $subject, $permissions);
+        if ($managed && str_starts_with($endpoint, 'manage/security/')) {
+            return [200, 'ok', LoginPolicy::handle($r, $this->registry->get($id), $context, $factor, $this->identity, $endpoint, $event, $details)];
+        }
         if ($managed && str_starts_with($endpoint, 'manage/brand/')) {
             if ($r->isMethod('post') && RateLimiter::tooManyAttempts('vma:otp:'.$id.':'.$event['account'], 5)) {
                 throw new Denied('rate_limited', 429);
@@ -240,13 +332,21 @@ final class Gateway
         if (isset(Fields::RULES[$endpoint])) {
             $event['permission'] = $id.'.self.'.$endpoint;
             if (str_starts_with($endpoint, 'logs/')) {
-                $permission = $id.($endpoint === 'logs/login' ? '.manage.login_logs.read' : '.manage.operation_logs.read');
+                if ($id !== 'admin' || $p['user_type'] !== 1 || !$managed) {
+                    throw new Denied('admin_only');
+                }
+                $input = Fields::check($r, $endpoint);
+                $source = $input['source'] ?? 'admin';
+                if (!isset($p['log_sources'][$source])) {
+                    throw new Denied('unknown_log_source', 422);
+                }
+                $details['log_source'] = $source;
+                $permission = 'admin.audit.'.$source.'.'.substr($endpoint, 5);
                 $event['permission'] = $permission;
-                if (! in_array($permission, $permissions, true)) {
+                if (!in_array($permission, $permissions, true)) {
                     throw new Denied('missing_permission');
                 }
-
-                return [200, 'ok', Logs::read($scope, $endpoint, Fields::check($r, $endpoint), $details)];
+                return [200, 'ok', Logs::read($source, $endpoint, $input, $details, $this->identity, $this->registry->get($source)['user_type'], $superAdmin)];
             }
             if (str_starts_with($endpoint, 'profile/devices')) {
                 return [200, 'ok', $device->handle(substr($endpoint, 8), Fields::check($r, $endpoint), false, false, $details)];
@@ -267,12 +367,26 @@ final class Gateway
             return [200, 'ok', $factor->handle($endpoint, Fields::check($r, $endpoint), $token, $this->identity, $details)];
         }
         if ($managed && str_starts_with($endpoint, 'manage/')) {
-            $manager = new Manager($context, $p, $this->identity instanceof AccountDirectory ? $this->identity : null, $granted);
+            $manager = new Manager($context, $p, $this->identity instanceof AccountDirectory ? $this->identity : null, $granted, $superAdmin);
 
             return [200, 'ok', $manager->run($r, $endpoint, $event, $details)];
         }
         if ($endpoint === 'me') {
-            return [200, 'ok', ['panel' => $id, 'name' => $p['name'], 'path' => $p['path'], 'account' => $context->account, 'welcome' => $managed && ! $factor->limited() ? Operations::welcome($context) : null, 'enrollment_required' => $factor->limited()]];
+            $sources = [];
+            if ($id === 'admin' && !$factor->limited()) {
+                foreach ($p['log_sources'] ?? [] as $key=>$source) {
+                    if (in_array("admin.audit.$key.operation", $permissions, true) || in_array("admin.audit.$key.login", $permissions, true)) {
+                        $sources[]=$source;
+                    }
+                }
+            }
+            $navigation = [];
+            foreach ($p['catalog']['menus'] as $item) {
+                if (str_starts_with($item['id'], '_/') && $item['active'] && $canShow($item['permission'], $item['id'])) {
+                    $navigation[] = ['id' => basename($item['id']), 'label' => $item['label'], 'position' => $item['position']];
+                }
+            }
+            return [200, 'ok', ['navigation' => $id === 'admin' ? $navigation : null, 'labels' => PanelLabels::messages($p, $sources), 'log_sources' => array_map(fn ($source) => ['id' => $source['id']], $sources), 'username' => $r->attributes->get('vma.login'), 'panel' => $id, 'name' => $p['name'], 'path' => $p['path'], 'account' => $context->account, 'welcome' => $managed && ! $factor->limited() ? Operations::welcome($context) : null, 'enrollment_required' => $factor->limited()]];
         }
         if ($endpoint === 'permissions') {
             $details['count'] = count($permissions);
@@ -282,11 +396,7 @@ final class Gateway
         if ($endpoint === 'menus') {
             $menus = [];
             foreach ($p['menus'] as $menu) {
-                if (in_array($id.'.'.$menu['permission'], $permissions, true)) {
-                    $sources = $menuGrants->get($id.'.'.$menu['permission']);
-                    if (! $sources->contains(fn ($role) => $role->menu_paths === null || in_array($menu['path'], json_decode($role->menu_paths, true, flags: JSON_THROW_ON_ERROR), true))) {
-                        continue;
-                    }
+                if ($canShow($menu['permission'], $menu['path'])) {
                     $menus[] = ['title' => $menu['title'], 'path' => $p['path'].'/'.$menu['path']];
                 }
             }

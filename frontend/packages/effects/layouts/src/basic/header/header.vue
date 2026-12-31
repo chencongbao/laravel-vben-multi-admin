@@ -75,7 +75,7 @@ const rightSlots = computed(() => {
   }
   if (preferences.widget.refresh) {
     list.push({
-      index: REFERENCE_VALUE + 40,
+      index: REFERENCE_VALUE + 55,
       name: 'refresh',
     });
   }
@@ -153,7 +153,7 @@ function clearPreferencesAndLogout() {
   >
     <slot :name="slot.name">
       <template v-if="slot.name === 'refresh'">
-        <VbenIconButton class="my-0 mr-1 rounded-md" @click="refresh">
+        <VbenIconButton class="my-0 mr-1 rounded-md" :title="preferences.app.locale === 'en-US' ? 'Refresh' : '刷新'" @click="refresh">
           <RotateCw class="size-4" />
         </VbenIconButton>
       </template>
@@ -198,7 +198,7 @@ function clearPreferencesAndLogout() {
           <LanguageToggle class="mr-1" />
         </template>
         <template v-else-if="slot.name === 'refresh'">
-          <VbenIconButton class="my-0 mr-1 rounded-md" @click="refresh">
+          <VbenIconButton class="my-0 mr-1 rounded-md" :title="preferences.app.locale === 'en-US' ? 'Refresh' : '刷新'" @click="refresh">
             <RotateCw class="size-4" />
           </VbenIconButton>
         </template>

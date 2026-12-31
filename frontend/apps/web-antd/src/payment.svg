@@ -1,10 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" fill="none">
+<svg style="--accent:THEME_COLOR" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" fill="none">
 <defs>
  <linearGradient id="card" x2="1" y2=".65">
- <stop stop-color="#64dafa"/><stop offset=".25" stop-color="#3376fc"/><stop offset=".68" stop-color="#2639c5"/><stop offset="1" stop-color="#171979"/>
+ <stop stop-color="color-mix(in srgb, var(--accent) 44%, white)"/><stop offset=".25" stop-color="color-mix(in srgb, var(--accent) 91%, #080b20)"/><stop offset=".68" stop-color="color-mix(in srgb, var(--accent) 72%, #080b20)"/><stop offset="1" stop-color="color-mix(in srgb, var(--accent) 41%, #080b20)"/>
  </linearGradient>
  <linearGradient id="glass" x2=".9" y2="1">
- <stop stop-color="#f5ffff"/><stop offset=".33" stop-color="#a8edff"/><stop offset=".65" stop-color="#5f8ffb"/><stop offset="1" stop-color="#6765dc"/>
+ <stop stop-color="color-mix(in srgb, var(--accent) 5%, white)"/><stop offset=".33" stop-color="color-mix(in srgb, var(--accent) 30%, white)"/><stop offset=".65" stop-color="color-mix(in srgb, var(--accent) 71%, white)"/><stop offset="1" stop-color="color-mix(in srgb, var(--accent) 83%, #080b20)"/>
  </linearGradient>
  <linearGradient id="metal" x2=".9" y2=".7">
  <stop stop-color="#fff"/><stop offset=".45" stop-color="#abd5fe"/><stop offset=".54" stop-color="#fff"/><stop offset="1" stop-color="#93a3da"/>
@@ -12,12 +12,12 @@
  <linearGradient id="mint" x2=".5" y2="1">
  <stop stop-color="#98ffed"/><stop offset=".5" stop-color="#1bdfc8"/><stop offset="1" stop-color="#009eae"/>
  </linearGradient>
- <radialGradient id="dot" cx=".3" cy=".22" r=".8"><stop stop-color="white"/><stop offset=".35" stop-color="#78eaff"/><stop offset="1" stop-color="#1861f2"/></radialGradient>
+ <radialGradient id="dot" cx=".3" cy=".22" r=".8"><stop stop-color="white"/><stop offset=".35" stop-color="color-mix(in srgb, var(--accent) 39%, white)"/><stop offset="1" stop-color="color-mix(in srgb, var(--accent) 95%, #080b20)"/></radialGradient>
  <filter id="blur" x="-80%" y="-100%" width="260%" height="300%"><feGaussianBlur stdDeviation="15"/></filter>
  <rect id="rect" width="383" height="237" rx="26"/>
  <clipPath id="cut"><use href="#rect"/></clipPath>
  <path id="wave" d="M115 277Q261 218 304 118T453 -15"/>
- <g id="waves" stroke="#98faff" stroke-width="1.2">
+ <g id="waves" stroke="color-mix(in srgb, var(--accent) 30%, white)" stroke-width="1.2">
  <use href="#wave" x="0" y="0" opacity="0.15"/>
 <use href="#wave" x="4" y="1.4" opacity="0.16"/>
 <use href="#wave" x="8" y="2.8" opacity="0.18"/>
@@ -53,26 +53,26 @@
 <use href="#wave" x="128" y="44.8" opacity="0.63"/>
 <use href="#wave" x="132" y="46.199999999999996" opacity="0.65"/>
  </g>
- <g id="star" fill="#71dfff"><path d="M0-17Q1 0 16 0Q1 1 0 17Q-1 1-16 0Q-1 0 0-17"/></g>
+ <g id="star" fill="color-mix(in srgb, var(--accent) 37%, white)"><path d="M0-17Q1 0 16 0Q1 1 0 17Q-1 1-16 0Q-1 0 0-17"/></g>
 </defs>
-<ellipse cx="404" cy="447" rx="195" ry="12" fill="#1446c5" opacity=".33" filter="url(#blur)"/>
-<g transform="rotate(-16 400 250)" stroke="#6bafff">
+<ellipse cx="404" cy="447" rx="195" ry="12" fill="color-mix(in srgb, var(--accent) 80%, #080b20)" opacity=".33" filter="url(#blur)"/>
+<g transform="rotate(-16 400 250)" stroke="color-mix(in srgb, var(--accent) 52%, white)">
 <ellipse cx="400" cy="250" rx="371" ry="128" opacity=".7"/>
 <ellipse cx="400" cy="250" rx="395" ry="143" opacity=".7" stroke-dasharray="3 10"/>
 <ellipse cx="400" cy="250" rx="334" ry="107" opacity=".4"/>
 </g>
 <g transform="translate(313 40) rotate(13) skewX(-7)">
-<use href="#rect" y="7" fill="#4073d7"/>
-<use href="#rect" fill="url(#glass)" stroke="#daffff" stroke-width="3"/>
-<path d="M0 43H383V91H0Z" fill="#204ebf" opacity=".63"/>
+<use href="#rect" y="7" fill="color-mix(in srgb, var(--accent) 84%, #080b20)"/>
+<use href="#rect" fill="url(#glass)" stroke="color-mix(in srgb, var(--accent) 12%, white)" stroke-width="3"/>
+<path d="M0 43H383V91H0Z" fill="color-mix(in srgb, var(--accent) 71%, #080b20)" opacity=".63"/>
 <path d="M290 122H345" stroke="white" stroke-width="13" stroke-linecap="round" opacity=".75"/>
 </g>
 <g transform="translate(155 180) rotate(-14) skewX(2)">
-<use href="#rect" y="20" fill="#081d8a" opacity=".46" filter="url(#blur)"/>
-<use href="#rect" y="9" fill="#15258d" stroke="#598aff" stroke-width="2"/>
+<use href="#rect" y="20" fill="color-mix(in srgb, var(--accent) 40%, #080b20)" opacity=".46" filter="url(#blur)"/>
+<use href="#rect" y="9" fill="color-mix(in srgb, var(--accent) 52%, #080b20)" stroke="color-mix(in srgb, var(--accent) 72%, white)" stroke-width="2"/>
 <use href="#rect" y="5" fill="url(#glass)"/>
-<use href="#rect" fill="url(#card)" stroke="#adebff" stroke-width="2"/>
-<g clip-path="url(#cut)"><use href="#waves"/><circle cx="417" cy="233" r="165" stroke="#a1baff" stroke-opacity=".15" stroke-width="57"/></g>
+<use href="#rect" fill="url(#card)" stroke="color-mix(in srgb, var(--accent) 25%, white)" stroke-width="2"/>
+<g clip-path="url(#cut)"><use href="#waves"/><circle cx="417" cy="233" r="165" stroke="color-mix(in srgb, var(--accent) 34%, white)" stroke-opacity=".15" stroke-width="57"/></g>
 <g fill="white"><image x="22" y="18" width="35" height="35" href="BRAND_ICON"/>
 <text x="66" y="45" font-family="Arial,sans-serif" font-weight="bold" font-size="22">BRAND_LABEL</text></g>
 <g transform="translate(31 86)">
@@ -81,11 +81,11 @@
 </g>
 <g stroke="white" stroke-width="3" stroke-linecap="round"><path d="M104 102q4 5 0 11m6-16q7 10 0 21m6-26q10 15 0 31"/></g>
 <path d="M34 163H245" stroke="#effaff" stroke-width="7" stroke-linecap="round" stroke-dasharray="0 13 0 13 0 13 0 28"/>
-<path d="M34 199H109M127 199H159" stroke="#d7e6ff" stroke-width="7" stroke-linecap="round" opacity=".75"/>
-<circle cx="310" cy="183" r="23" fill="#83f8ff"/><circle cx="338" cy="183" r="23" fill="white" opacity=".72"/>
+<path d="M34 199H109M127 199H159" stroke="color-mix(in srgb, var(--accent) 17%, white)" stroke-width="7" stroke-linecap="round" opacity=".75"/>
+<circle cx="310" cy="183" r="23" fill="color-mix(in srgb, var(--accent) 31%, white)"/><circle cx="338" cy="183" r="23" fill="white" opacity=".72"/>
 </g>
 <g transform="translate(593 325) rotate(12) scale(.94 1)">
-<circle cy="12" r="67" fill="#071d79" opacity=".45" filter="url(#blur)"/>
+<circle cy="12" r="67" fill="color-mix(in srgb, var(--accent) 41%, #080b20)" opacity=".45" filter="url(#blur)"/>
 <circle cx="7" cy="4" r="67" fill="#087cae"/>
 <circle cx="4" cy="2" r="67" fill="url(#glass)"/>
 <circle r="66" fill="url(#mint)" stroke="#deffff" stroke-width="3"/>

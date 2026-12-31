@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from "vue-router";
-import { markRaw, ref, type Component } from "vue";
+import { $t } from "@vben/locales";
+import { watchEffect, markRaw, ref, type Component } from "vue";
 import { useAccessStore, useTabbarStore } from "@vben/stores";
 import {
     LayoutGrid,
@@ -32,13 +33,13 @@ export const router = createRouter({
                     path: base + "/forgot-password",
                     name: "ForgotPassword",
                     component: () => import("./Recovery.vue"),
-                    meta: { title: "找回密码" },
+                    meta: { title: "business.forgot" },
                 },
                 {
                     path: "",
                     name: "Login",
                     component: () => import("./Login.vue"),
-                    meta: { title: "登录" },
+                    meta: { title: "business.signIn" },
                 },
             ],
         },
@@ -59,8 +60,9 @@ router.beforeEach((to) => {
     if (to.hash || Object.keys(to.query).length) return to.path;
     return true;
 });
-router.afterEach((to) => {
-    document.title = String(to.meta.title || "") + " · " + brandName.value;
+watchEffect(() => {
+    const title = router.currentRoute.value.meta.title;
+    if (title) document.title = $t(String(title)) + " · " + brandName.value;
 });
 const icons: Record<string, Component> = {
     users: UserRoundPen,
@@ -87,7 +89,7 @@ export function resetNavigation() {
     home.value = entry;
     void router.replace(entry);
 }
-export async function activate(refresh = false) {
+export async function activate(refresh = false, target?: string) {
     const prev = router.currentRoute.value.path;
     const access = useAccessStore();
     const nav: MenuRecordRaw[] = [];
@@ -95,7 +97,7 @@ export async function activate(refresh = false) {
     clearRoutes();
     const workspace = () => import("./Workspace.vue");
     const business = () => import("./Business.vue");
-    function leaf(path: string, title: string, id?: string) {
+    function leaf(path: string, title: string, id?: string, logSource?: string) {
         const icon = markRaw((id && icons[id]) || LayoutGrid);
         const name = "View:" + path;
         if (
@@ -111,46 +113,91 @@ export async function activate(refresh = false) {
             path,
             name,
             component: id === "profile" ? () => import("./Profile.vue") : id ? business : workspace,
-            meta: { title, icon, module: id, affixTab: path === home.value, keepAlive: false },
+            meta: {
+                title,
+                icon,
+                module: id,
+                logSource,
+                affixTab: path === home.value,
+                keepAlive: false,
+            },
         });
         return { path, name: title, icon };
     }
     if (!limited.value) {
         for (const m of menus.value) nav.push(leaf(m.path, m.title));
-        if (!nav.length) nav.push(leaf(base + "/home", "个人首页"));
+        if (!nav.length) nav.push(leaf(base + "/home", "menu.home"));
     }
-    leaf(profilePath, "个人中心", "profile");
+    leaf(profilePath, "menu.profile", "profile");
     function group(
         id: string,
         name: string,
         icon: Component,
         items: readonly { id: string; label: string }[],
     ) {
+        const visible = me.value?.navigation;
+        if (visible) {
+            items = visible.filter((v) => items.some((m) => m.id === v.id));
+        }
         if (!items.length) return;
         const path = base + "/_/" + id;
         const children = items.map((m) => leaf(path + "/" + m.id, m.label, m.id));
-        nav.push({ name, path, icon: markRaw(icon), children });
+        const menu = { name, path, icon: markRaw(icon), children };
+        nav.push(menu);
     }
-    group("access", "用户与权限", UserRoundPen, [
+    group("access", "menu.access", UserRoundPen, [
         ...modulesAllowed.value.filter((m) => !["settings", "dictionary"].includes(m.id)),
         ...allowedSecurity.value.filter((m) => m.id === "devices"),
     ]);
     group(
         "system",
-        "系统管理",
+        "menu.system",
         Settings,
         modulesAllowed.value.filter((m) => ["settings", "dictionary"].includes(m.id)),
     );
-    group(
-        "audit",
-        "审计日志",
-        InspectionPanel,
-        allowedSecurity.value.filter((m) => m.id !== "devices"),
-    );
+    const logs = allowedSecurity.value.filter((m) => m.id === "operation" || m.id === "login");
+    if (logs.length) {
+        const sources = (me.value?.log_sources ?? []).map((s) => s.id);
+        const children = sources.map((source) => {
+            const remote = source !== panel.id;
+            const path = base + "/_/audit" + (remote ? "/" + source : "");
+            const key = "audit_" + source.replaceAll("-", "_");
+            const name = "menu.panel_" + key;
+            return {
+                name,
+                path,
+                icon: markRaw(InspectionPanel),
+                children: logs
+                    .filter((m) => permissions.value.includes("admin.audit." + source + "." + m.id))
+                    .map((m) =>
+                        leaf(
+                            path + "/" + m.id,
+                            remote ? "menu." + key + "_" + m.id : m.label,
+                            m.id,
+                            remote ? source : undefined,
+                        ),
+                    ),
+            };
+        });
+        nav.push({
+            name: "menu.logs",
+            path: base + "/_/logs",
+            icon: markRaw(BookOpenText),
+            children: children.filter((c) => c.children.length),
+        });
+    }
     for (const route of routes) remove.push(router.addRoute("Shell", route));
     access.setAccessCodes([...permissions.value]);
     access.setAccessMenus(nav);
     access.setAccessRoutes(routes);
     access.setIsAccessChecked(true);
-    await router.replace({ path: refresh && allowed.has(prev) ? prev : home.value, force: true });
+    await router.replace({
+        path:
+            target && allowed.has(target)
+                ? target
+                : refresh && allowed.has(prev)
+                  ? prev
+                  : home.value,
+        force: true,
+    });
 }

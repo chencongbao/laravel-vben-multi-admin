@@ -4,7 +4,7 @@ import { useRoute } from "vue-router";
 import { english } from "./loginLocale";
 import { computed, watchEffect } from "vue";
 import { loginTitle, loginName } from "./loginLocale";
-import { panel, branding, brandName, logo } from "./panel";
+import { panel, branding, brandName, logo, accent } from "./panel";
 import payment from "./payment.svg?raw";
 const artwork = computed(() => {
     const label = brandName.value
@@ -16,6 +16,7 @@ const artwork = computed(() => {
         0,
     );
     const svg = payment
+        .replace("THEME_COLOR", () => accent.value)
         .replace("BRAND_ICON", () => logo.value)
         .replace("BRAND_LABEL", () => label)
         .replace(
@@ -59,7 +60,7 @@ watchEffect(() => {
             "
             #illustration
         >
-            <section class="payment">
+            <section class="payment" :style="{ '--accent': accent }">
                 <img :src="branding.hero || artwork" alt="" />
                 <div class="eyebrow">
                     {{ brandName }} &nbsp; / &nbsp; {{ panel.id.toUpperCase() }}
@@ -102,9 +103,18 @@ watchEffect(() => {
     overflow-wrap: anywhere;
     overflow: auto;
     background:
-        radial-gradient(ellipse at 45% 38%, #f7fcff 0%, transparent 54%),
-        linear-gradient(145deg, #e9f1ff, #c7deff 62%, #e2e6ff);
-    color: #122a56;
+        radial-gradient(
+            ellipse at 45% 38%,
+            color-mix(in srgb, var(--accent) 2%, white) 0%,
+            transparent 54%
+        ),
+        linear-gradient(
+            145deg,
+            color-mix(in srgb, var(--accent) 9%, white),
+            color-mix(in srgb, var(--accent) 23%, white) 62%,
+            color-mix(in srgb, var(--accent) 13%, white)
+        );
+    color: color-mix(in srgb, var(--accent) 28%, #060914);
     padding: 58px 24px 30px;
 }
 .payment img {
@@ -118,7 +128,7 @@ watchEffect(() => {
         700 12px/1.5 Arial,
         sans-serif;
     letter-spacing: 3px;
-    color: #3159bd;
+    color: color-mix(in srgb, var(--accent) 60%, #060914);
     margin-top: 16px;
 }
 h1 {
@@ -134,10 +144,15 @@ p {
     opacity: 0.77;
 }
 .dark .payment {
-    background: radial-gradient(ellipse at 48% 40%, #1a4086 0%, #0d1c40 47%, #070c1c 90%);
-    color: #eff7ff;
+    background: radial-gradient(
+        ellipse at 48% 40%,
+        color-mix(in srgb, var(--accent) 49%, #060914) 0%,
+        color-mix(in srgb, var(--accent) 20%, #060914) 47%,
+        color-mix(in srgb, var(--accent) 6%, #060914) 90%
+    );
+    color: color-mix(in srgb, var(--accent) 5%, white);
 }
 .dark .eyebrow {
-    color: #88cdff;
+    color: color-mix(in srgb, var(--accent) 42%, white);
 }
 </style>

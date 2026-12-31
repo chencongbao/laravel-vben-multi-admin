@@ -23,7 +23,7 @@ final class Dev extends PanelCommand
             return self::FAILURE;
         }
         $panel = $panels[$id];
-        $public = array_intersect_key($panel, array_flip(['id', 'name', 'path', 'api_prefix', 'color', 'brand', 'logo']));
+        $public = array_intersect_key($panel, array_flip(['id', 'name', 'path', 'api_prefix', 'color', 'brand', 'logo', 'login_captcha']));
         $app = dirname(__DIR__, 2).'/frontend/apps/web-antd';
         $vite = new Process([$app.'/../../node_modules/.bin/vite', '--host', '127.0.0.1', '--port', $port], $app, [
             'VMA_PANEL' => $id, 'VMA_DEV_META' => json_encode($public, JSON_THROW_ON_ERROR), 'VMA_DEV_API' => $panel['api_prefix'], 'VMA_DEV_TARGET' => $target, 'NODE_ENV' => 'development',

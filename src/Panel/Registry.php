@@ -19,6 +19,9 @@ final class Registry
             if (! is_bool($p['require_totp'])) {
                 throw new LogicException('Invalid require_totp');
             }
+            if (! is_bool($p['login_captcha'] ?? false)) {
+                throw new LogicException('Invalid login_captcha');
+            }
             $id = $p['id'] ?? '';
             if (! preg_match('/^[a-z][a-z0-9-]{0,47}$/D', $id) || ! trim($p['name'] ?? '') ||
                 ! is_int($p['user_type'] ?? null) || $p['user_type'] < 1 ||
@@ -52,7 +55,7 @@ final class Registry
             foreach (['menus' => $menus, 'routes' => $routes] as $kind => $entries) {
                 foreach ($entries as $entry) {
                     $path = $entry['path'] ?? '';
-                    if (! isset($permissions[$entry['permission'] ?? '']) ||
+                    if (strlen($path) > 150 || ! isset($permissions[$entry['permission'] ?? '']) ||
                         ! preg_match('~^[a-z0-9-]+(/[a-z0-9-]+)*$~D', $path) || isset($seen[$kind][$path])) {
                         throw new LogicException("Invalid $kind: $file");
                     }
@@ -67,6 +70,15 @@ final class Registry
                 }
             }
             $this->items[$id] = array_merge($p, compact('permissions', 'menus', 'routes'));
+        }
+        // Build after all directories are validated so their order is irrelevant.
+        if (($this->items['admin']['management'] ?? false) && $this->items['admin']['user_type'] === 1) {
+            $sources = [];
+            foreach (['admin' => $this->items['admin']] + $this->items as $id => $source) {
+                $sources[$id] = ['id' => $id, 'name' => $source['name']];
+            }
+            $this->items['admin']['log_sources'] = $sources;
+            $this->items['admin']['permissions'] += Catalog::logGrants($sources);
         }
     }
 

@@ -197,7 +197,9 @@ final class OperationsTest extends TestCase
         $this->save('smtp/edit', $this->smtpInput());
         $this->assertArrayNotHasKey('secret', $this->read('smtp')['settings']);
         $this->assertStringNotContainsString('sample-mail-secret', DB::table('vma_smtp')->value('config'));
+        $this->withHeader('Accept-Language', 'en-US');
         $this->save('smtp/test', ['email' => 'check@example.test']);
+        $this->assertSame('SMTP test email', $fake->messages[0]['subject']);
         $this->assertSame('check@example.test', $fake->messages[0]['to']);
         $email = 'person@example.test';
         $this->save('mailbox/send', ['id' => 2, 'email' => $email], 403);
@@ -212,6 +214,8 @@ final class OperationsTest extends TestCase
         $this->assertSame('p***@example.test', $this->read('users')['items'][0]['email']);
         $this->postJson('/api/console/password/request', compact('email'))->assertOk();
         $this->assertCount(3, $fake->messages);
+        $this->assertSame('Verify your email', $fake->messages[1]['subject']);
+        $this->assertStringContainsString('Reset your password', $fake->messages[2]['subject']);
         $this->assertSame($email, $fake->messages[2]['to']);
         preg_match('/[a-f0-9]{32}/', $fake->messages[2]['body'], $match);
         $this->postJson('/api/console/password/reset', ['email' => $email, 'password' => 'new-password-test', 'password_confirmation' => 'new-password-test', 'code' => $match[0]])->assertOk();

@@ -17,7 +17,7 @@ final class Entry
         } catch (Throwable) {
             return response('Frontend release unavailable', 503, ['Cache-Control' => 'no-store']);
         }
-        $public = array_intersect_key($panel, array_flip(['id', 'name', 'path', 'api_prefix', 'color', 'brand', 'logo']));
+        $public = array_intersect_key($panel, array_flip(['id', 'name', 'path', 'api_prefix', 'color', 'brand', 'logo', 'login_captcha']));
         $value = htmlspecialchars(json_encode($public, JSON_THROW_ON_ERROR), ENT_QUOTES, 'UTF-8');
         $html = str_replace('<head>', '<head><meta name="panel" content="'.$value.'">', $html);
 

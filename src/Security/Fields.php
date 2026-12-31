@@ -15,7 +15,15 @@ final class Fields extends FormRequest
 
     public const PAGE = ['page' => 'sometimes|integer|min:1|max:1000'];
 
-    public const LOG = self::PAGE + ['trace' => 'sometimes|uuid', 'account' => 'sometimes|string|max:100', 'result' => 'sometimes|in:success,denied,error', 'days' => 'sometimes|integer|in:1,7,30'];
+    public const LOG = self::PAGE + \Chencongbao\LaravelVbenMultiAdmin\Query\ListQuery::RULES + [
+        'source' => ['sometimes','string','regex:/^[a-z][a-z0-9-]{0,47}$/D'],
+        'method' => 'sometimes|in:GET,POST',
+        'username' => ['sometimes','required','string','max:128','regex:/^[^\pC]+$/uD'],
+        'ip'=>'sometimes|ip',
+        'start_time'=>'required_with:end_time|date_format:Y-m-d H:i:s',
+        'end_time'=>'required_with:start_time|date_format:Y-m-d H:i:s|after_or_equal:start_time',
+        'endpoint' => ['sometimes','string','max:150','regex:~^[a-zA-Z0-9_./-]+$~D'],
+        'trace' => 'sometimes|uuid', 'account' => 'sometimes|string|max:100', 'result' => 'sometimes|in:success,denied,error,pending', 'days' => 'sometimes|integer|in:1,7,30'];
 
     private const MAIL_WRITE = ['reason' => ['required', 'string', 'max:64', 'regex:/^[\pL\pN _.-]+$/uD'], 'version' => 'required|string|size:64'];
 
@@ -24,6 +32,15 @@ final class Fields extends FormRequest
     private const EMAIL = ['email' => 'required|string|max:254|email:rfc'];
 
     public const RULES = [
+        'manage/security/read' => [],
+        'manage/security/edit' => self::RECHECK + [
+            'version' => 'required|string|max:64', 'reason' => self::MAIL_WRITE['reason'],
+            'enabled' => 'required|boolean:strict', 'risk' => 'required|boolean:strict', 'require_totp' => 'required|boolean:strict',
+            'mode' => 'required|string|in:fixed,random,smart', 'types' => 'required|array|list|min:1|max:16', 'types.*' => 'required|string|distinct|max:24',
+            'ttl' => 'required|integer:strict|between:30,300', 'proof_ttl' => 'required|integer:strict|between:30,300',
+            'failures' => 'required|integer:strict|between:3,20', 'minutes' => 'required|integer:strict|between:1,60'],
+        'manage/security/preview' => ['type' => 'required|string|max:24'],
+        'manage/security/check' => ['id' => ['required', 'string', 'regex:/^[0-9a-f]{48}$/D'], 'data' => 'required|array'],
         'manage/brand/read' => [],
         'manage/brand/edit' => self::RECHECK + [
             'reason' => self::MAIL_WRITE['reason'], 'version' => 'required|string|max:64',
@@ -47,7 +64,7 @@ final class Fields extends FormRequest
         'security/password' => self::REAUTH + ['revision' => 'required|integer:strict|min:1', 'otp' => ['sometimes', 'string', 'regex:/^[0-9]{6}$/D'], 'new_password' => ['required', 'string', 'regex:/^[\x21-\x7e]{14,64}$/D', 'different:password', 'confirmed'], 'new_password_confirmation' => 'required|string|max:64'],
         'profile/devices' => self::PAGE,
         'profile/devices/revoke' => ['id' => 'required|uuid', 'reason' => 'required|string|in:lost,unused,unknown'],
-        'security/status' => [],
+        'security/status' => [], 'security/lock' => [], 'security/unlock' => self::RECHECK,
         'security/start' => self::REAUTH + ['revision' => 'required|integer:strict|min:1'],
         'security/confirm' => ['challenge' => 'required|uuid', 'otp' => self::OTP],
         'security/disable' => self::REAUTH + ['otp' => self::OTP, 'revision' => 'required|integer:strict|min:1'],
@@ -63,7 +80,7 @@ final class Fields extends FormRequest
         $write = $r->isMethod('post');
         $input = $write ? $r->json()->all() : $r->query->all();
         if ($r->getRealMethod() !== $r->method() || ($write && (! $r->isJson() || $r->query->count())) ||
-           (! $write && ! in_array($r->getContent(), ['', '[]', '{}'], true)) || array_diff_key($input, $rules) ||
+           (! $write && ! in_array($r->getContent(), ['', '[]', '{}'], true)) || array_diff_key($input, array_filter($rules, fn ($key) => ! str_contains($key, '.'), ARRAY_FILTER_USE_KEY)) ||
            Validator::make($input, $rules)->fails()) {
             throw new Denied('invalid_fields', 422);
         }

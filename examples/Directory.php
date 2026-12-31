@@ -1,0 +1,120 @@
+<?php
+
+namespace MultiAdminExample;
+
+use Chencongbao\LaravelVbenMultiAdmin\Contracts\AccountDirectory;
+use Chencongbao\LaravelVbenMultiAdmin\Contracts\BoundEmailDirectory;
+use Chencongbao\LaravelVbenMultiAdmin\Contracts\LoginAuditDirectory;
+use Chencongbao\LaravelVbenMultiAdmin\Management\Catalog;
+use Chencongbao\LaravelVbenMultiAdmin\Management\Denied;
+use Chencongbao\LaravelVbenMultiAdmin\Panel\Context;
+use Chencongbao\LaravelVbenMultiAdmin\Panel\Registry;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Foundation\Auth\User;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Laravel\Sanctum\HasApiTokens;
+
+final class PreviewAccount extends User
+{
+    use HasApiTokens;
+
+    public $timestamps = false;
+
+    protected $hidden = ['password'];
+}
+final class Directory implements AccountDirectory, BoundEmailDirectory, LoginAuditDirectory
+{
+    public function recoveryById(string $id, int $type): ?Model
+    {
+        return PreviewAccount::whereKey($id)->where('user_type', $type)->lockForUpdate()->first();
+    }
+
+    public function recoveryAccount(string $email, int $type): ?Model
+    {
+        $address = config('laravel-vben-multi-admin.preview_verified_email');
+        if ($type !== 1 || ! is_string($address) || ! hash_equals($address, $email)) {
+            return null;
+        }
+
+        return PreviewAccount::where(['user_type' => 1, 'protected' => true])->lockForUpdate()->sole();
+    }
+
+    public function replacePassword(Model $account, #[\SensitiveParameter] string $password): void
+    {
+        $account->forceFill(['password' => password_hash($password, PASSWORD_DEFAULT)])->saveOrFail();
+    }
+
+    public function loginTarget(string $username, int $type): ?Model
+    {
+        return PreviewAccount::where(['username' => $username, 'user_type' => $type])->first();
+    }
+
+    public function authenticate(string $username, #[\SensitiveParameter] string $password): ?PreviewAccount
+    {
+        $row = PreviewAccount::where('username', $username)->first();
+        if (! $row) {
+            return null;
+        }
+        $valid = $row->protected && $row->password === null ? hash_equals((string) getenv('VMA_PREVIEW_PASSWORD'), $password) : password_verify($password, $row->password);
+
+        return $valid ? $row : null;
+    }
+
+    public function activeSubject(Model $account): ?string
+    {
+        return $account instanceof PreviewAccount && $account->active ? $account->subject : null;
+    }
+
+    public function members(Context $context): Builder
+    {
+        return PreviewAccount::where('subject', $context->subject)->where('user_type', $this->type($context))
+            ->select('id', 'username', 'label', 'active', 'protected');
+    }
+
+    private function type(Context $ctx): int
+    {
+        return app(Registry::class)->get($ctx->panel)['user_type'];
+    }
+
+    public function enroll(Context $context, string $username, string $label, #[\SensitiveParameter] string $password): Model
+    {
+        if (PreviewAccount::where('username', $username)->exists()) {
+            throw new Denied('enrollment_unavailable', 422);
+        }
+        $account = new PreviewAccount;
+        $account->forceFill(['username' => $username, 'label' => $label, 'subject' => $context->subject, 'user_type' => $this->type($context),
+            'password' => password_hash($password, PASSWORD_DEFAULT)])->saveOrFail();
+
+        return $account;
+    }
+
+    public function updateMember(Context $context, Model $account, string $label, bool $active): void
+    {
+        $account->forceFill(compact('label', 'active'))->saveOrFail();
+    }
+
+    public static function seed(array $accounts = ['admin' => 1]): void
+    {
+        Schema::create('preview_accounts', function ($t) {
+            $t->id();
+            $t->string('username')->unique();
+            $t->string('label');
+            $t->integer('user_type');
+            $t->string('subject');
+            $t->boolean('active')->default(true);
+            $t->boolean('protected')->default(false);
+            $t->string('password')->nullable();
+        });
+        foreach ($accounts as $panel => $type) {
+            $subject = 'preview-'.$panel;
+            $id = DB::table('preview_accounts')->insertGetId(['username' => $panel, 'user_type' => $type, 'subject' => $subject, 'label' => '管理账号', 'protected' => true]);
+            $role = DB::table('vma_roles')->insertGetId(['panel' => $panel, 'subject' => $subject, 'code' => 'preview', 'label' => '系统管理员']);
+            DB::table('vma_user_roles')->insert(['account' => $id, 'role_id' => $role]);
+            foreach (array_intersect(['workspace.read', 'reports.read', ...array_keys(Catalog::definitions())], array_keys(app(Registry::class)->get($panel)['permissions'])) as $key) {
+                DB::table('vma_role_permissions')->insert(['role_id' => $role, 'permission' => $panel.'.'.$key]);
+            }
+        }
+    }
+}

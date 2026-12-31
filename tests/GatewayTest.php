@@ -72,7 +72,7 @@ final class GatewayTest extends TestCase
             $panel = ['id' => $id, 'name' => $name, 'path' => '/'.$id, 'api_prefix' => '/api/'.$id, 'user_type' => $i + 1];
             file_put_contents($dir.'/panel.php', '<?php return '.var_export($panel, true).';');
             foreach (['permissions', 'menus'] as $file) {
-                copy(__DIR__.'/../examples/Panels/Console/'.$file.'.php', $dir.'/'.$file.'.php');
+                copy(__DIR__.'/Fixtures/Console/'.$file.'.php', $dir.'/'.$file.'.php');
             }
             file_put_contents($dir.'/routes.php', '<?php return '.var_export([['method' => 'POST', 'path' => 'read', 'permission' => 'workspace.read', 'handler' => Sample::class]], true).';');
         }
@@ -155,6 +155,18 @@ final class GatewayTest extends TestCase
         $this->getJson('/api/console/me')->assertUnauthorized();
     }
 
+    public function test_default_install_only_publishes_admin_and_preserves_custom_paths(): void
+    {
+        // Free user_type 1 held by the test fixture before installing Admin.
+        rename($this->root.'/Console', $this->root.'/Third/fixture');
+        $this->artisan('vendor:publish', ['--tag' => 'multi-admin-install'])->assertSuccessful();
+        $this->assertSame(['admin'], array_keys((new Registry(__DIR__.'/../stubs/Panels'))->all()));
+        $panels = new Registry($this->root);
+        $this->assertSame('/admin', $panels->get('admin')['path']);
+        $this->assertSame('/api/admin', $panels->get('admin')['api_prefix']);
+        $this->assertSame('/third', $panels->get('third')['path']);
+    }
+
     public function test_duplicate_path_is_rejected(): void
     {
         $file = $this->root.'/Studio/panel.php';
@@ -167,6 +179,118 @@ final class GatewayTest extends TestCase
     {
         Schema::drop('vma_events');
         $this->postJson('/api/console/login', ['username' => 'console', 'password' => 'test-only'])->assertStatus(503);
-        $this->assertDatabaseCount('personal_access_tokens',0);
+        $this->assertDatabaseCount('personal_access_tokens', 0);
+    }
+
+    public function test_expired_foreign_and_inactive_tokens_are_rejected(): void
+    {
+        $user = Account::whereName('console')->firstOrFail();
+        $foreign = $user->createToken('other', ['*'], now()->addHour());
+        $this->withToken($foreign->plainTextToken)->getJson('/api/console/me')->assertUnauthorized();
+        $this->withToken($this->login());
+        DB::table('personal_access_tokens')->update(['expires_at' => now()->subMinute()]);
+        $this->getJson('/api/console/me')->assertUnauthorized();
+        $this->withToken($this->login());
+        Account::whereName('console')->update(['subject' => null]);
+        $this->getJson('/api/console/me')->assertUnauthorized();
+    }
+
+    public function test_unknown_permission_fails_registration(): void
+    {
+        file_put_contents($this->root.'/Studio/permissions.php', '<?php return [];');
+        $this->expectException(\LogicException::class);
+        new Registry($this->root);
+    }
+
+    public function test_action_exception_rolls_back_and_logs_trace(): void
+    {
+        $this->withToken($this->login());
+        $role = DB::table('vma_roles')->insertGetId(['code' => 'staff', 'panel' => 'console', 'subject' => '10']);
+        DB::table('vma_user_roles')->insert(['role_id' => $role, 'account' => Account::whereName('console')->first()->id]);
+        DB::table('vma_role_permissions')->insert(['role_id' => $role, 'permission' => 'console.workspace.read']);
+        $this->app->bind(Sample::class, fn () => new class implements Action
+        {
+            public function rules(): array
+            {
+                return [];
+            }
+
+            public function allows(Context $context, array $validated): bool
+            {
+                return true;
+            }
+
+            public function execute(Context $context, array $validated): array
+            {
+                DB::table('vma_roles')->update(['active' => false]);
+                throw new \RuntimeException('internal');
+            }
+        });
+        $response = $this->postJson('/api/console/actions/read')->assertStatus(503)->assertDontSee('internal');
+        $this->assertDatabaseHas('vma_roles', ['id' => $role, 'active' => true]);
+        $this->assertDatabaseHas('vma_events', ['trace' => $response->headers->get('X-Request-Id'), 'reason' => 'execution_failed']);
+    }
+
+    public function test_scaffold_is_non_destructive_and_rejects_overlaps(): void
+    {
+        $root = $this->root.'/new-panels';
+        config(['laravel-vben-multi-admin.frontend_panels' => $root]);
+        $this->artisan('multi-admin:install')->assertSuccessful();
+        $this->assertSame(['admin'], array_keys((new Registry($root))->all()));
+        $path = $root.'/Admin/panel.php';
+        file_put_contents($path, str_replace('总后台', '自定义', file_get_contents($path)));
+        $this->artisan('multi-admin:install')->assertSuccessful();
+        $this->assertSame('自定义', (new Registry($root))->get('admin')['name']);
+        $this->artisan('multi-admin:make MerchantAgent --user-type=3 --path=/partner --label=代理')->assertSuccessful();
+        $panel = (new Registry($root))->get('merchant-agent');
+        $this->assertFalse($panel['management']);
+        $this->assertSame('/partner', $panel['path']);
+        foreach (['Other --user-type=3', 'Other --user-type=4 --path=/api/admin', 'Other --user-type=4 --path=/admin/extra', 'Other --user-type=4 --path=/vendor/multi-admin', 'Other --user-type=4 --api-prefix=/other', '../Other --user-type=5'] as $args) {
+            $this->artisan('multi-admin:make '.$args)->assertFailed();
+        }
+        $this->assertCount(2, (new Registry($root))->all());
+    }
+
+    private function fixtureBuild(string $id, string $version): void
+    {
+        $dir = storage_path("multi-admin/$id/$version");
+        File::ensureDirectoryExists("$dir/dist/js");
+        $html = '<html><head></head><body>'.$version.'</body></html>';
+        file_put_contents("$dir/dist/index.html", $html);
+        file_put_contents("$dir/dist/js/app.js", $version);
+        file_put_contents("$dir/manifest.json", json_encode(['panel' => $id, 'version' => $version, 'html' => hash('sha256', $html), 'files' => ['js/app.js' => hash('sha256', $version)]]));
+    }
+
+    public function test_release_switch_and_integrity_are_panel_scoped(): void
+    {
+        $this->app->useStoragePath($this->root.'/storage');
+        $this->app->usePublicPath($this->root.'/public');
+        $a = '20261231010000-aaaaaaaaaa';
+        $b = '20261231011000-bbbbbbbbbb';
+        $c = '20261231012000-cccccccccc';
+        $this->get('/console')->assertStatus(503);
+        foreach ([$a, $b, $c] as $version) {
+            $this->fixtureBuild('console', $version);
+        }
+        $this->artisan("multi-admin:publish --panel=console --version-id=$a")->assertSuccessful();
+        $this->get('/console/login')->assertOk()->assertHeader('X-Multi-Admin-Version', $a)->assertDontSee('studio')->assertDontSee('user_type');
+        $this->get('/studio')->assertStatus(503);
+        $this->artisan("multi-admin:publish --panel=studio --version-id=$a")->assertFailed();
+        $this->artisan("multi-admin:publish --panel=console --version-id=$b")->assertSuccessful();
+        $this->assertFileExists(public_path("vendor/multi-admin/console/$a/js/app.js"));
+        $this->assertFileDoesNotExist(public_path("vendor/multi-admin/console/$a/index.html"));
+        $this->artisan('multi-admin:rollback --panel=console')->assertSuccessful();
+        $this->get('/console')->assertHeader('X-Multi-Admin-Version', $a);
+        $this->artisan("multi-admin:rollback --panel=console --version-id=$b")->assertSuccessful();
+        $this->artisan("multi-admin:rollback --panel=console --version-id=$c")->assertFailed();
+        file_put_contents(storage_path("multi-admin/console/$c/dist/js/app.js"), 'changed');
+        $this->artisan("multi-admin:publish --panel=console --version-id=$c")->assertFailed();
+        file_put_contents(public_path("vendor/multi-admin/console/$a/js/app.js"), 'changed');
+        $this->artisan('multi-admin:rollback --panel=console')->assertFailed();
+        $this->artisan('multi-admin:rollback')->assertFailed();
+        $this->artisan('multi-admin:publish --panel=console --version-id=../other')->assertFailed();
+        $this->artisan('multi-admin:publish --panel=unknown')->assertFailed();
+        $this->get('/console')->assertHeader('X-Multi-Admin-Version', $b);
+        $this->artisan('multi-admin:versions --panel=console')->assertSuccessful();
     }
 }

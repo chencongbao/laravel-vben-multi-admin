@@ -1,0 +1,98 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" fill="none">
+<defs>
+ <linearGradient id="card" x2="1" y2=".65">
+ <stop stop-color="#64dafa"/><stop offset=".25" stop-color="#3376fc"/><stop offset=".68" stop-color="#2639c5"/><stop offset="1" stop-color="#171979"/>
+ </linearGradient>
+ <linearGradient id="glass" x2=".9" y2="1">
+ <stop stop-color="#f5ffff"/><stop offset=".33" stop-color="#a8edff"/><stop offset=".65" stop-color="#5f8ffb"/><stop offset="1" stop-color="#6765dc"/>
+ </linearGradient>
+ <linearGradient id="metal" x2=".9" y2=".7">
+ <stop stop-color="#fff"/><stop offset=".45" stop-color="#abd5fe"/><stop offset=".54" stop-color="#fff"/><stop offset="1" stop-color="#93a3da"/>
+ </linearGradient>
+ <linearGradient id="mint" x2=".5" y2="1">
+ <stop stop-color="#98ffed"/><stop offset=".5" stop-color="#1bdfc8"/><stop offset="1" stop-color="#009eae"/>
+ </linearGradient>
+ <radialGradient id="dot" cx=".3" cy=".22" r=".8"><stop stop-color="white"/><stop offset=".35" stop-color="#78eaff"/><stop offset="1" stop-color="#1861f2"/></radialGradient>
+ <filter id="blur" x="-80%" y="-100%" width="260%" height="300%"><feGaussianBlur stdDeviation="15"/></filter>
+ <rect id="rect" width="383" height="237" rx="26"/>
+ <clipPath id="cut"><use href="#rect"/></clipPath>
+ <path id="wave" d="M115 277Q261 218 304 118T453 -15"/>
+ <g id="waves" stroke="#98faff" stroke-width="1.2">
+ <use href="#wave" x="0" y="0" opacity="0.15"/>
+<use href="#wave" x="4" y="1.4" opacity="0.16"/>
+<use href="#wave" x="8" y="2.8" opacity="0.18"/>
+<use href="#wave" x="12" y="4.199999999999999" opacity="0.20"/>
+<use href="#wave" x="16" y="5.6" opacity="0.21"/>
+<use href="#wave" x="20" y="7" opacity="0.22"/>
+<use href="#wave" x="24" y="8.399999999999999" opacity="0.24"/>
+<use href="#wave" x="28" y="9.799999999999999" opacity="0.26"/>
+<use href="#wave" x="32" y="11.2" opacity="0.27"/>
+<use href="#wave" x="36" y="12.6" opacity="0.29"/>
+<use href="#wave" x="40" y="14" opacity="0.30"/>
+<use href="#wave" x="44" y="15.399999999999999" opacity="0.31"/>
+<use href="#wave" x="48" y="16.799999999999997" opacity="0.33"/>
+<use href="#wave" x="52" y="18.2" opacity="0.34"/>
+<use href="#wave" x="56" y="19.599999999999998" opacity="0.36"/>
+<use href="#wave" x="60" y="21" opacity="0.38"/>
+<use href="#wave" x="64" y="22.4" opacity="0.39"/>
+<use href="#wave" x="68" y="23.799999999999997" opacity="0.41"/>
+<use href="#wave" x="72" y="25.2" opacity="0.42"/>
+<use href="#wave" x="76" y="26.599999999999998" opacity="0.43"/>
+<use href="#wave" x="80" y="28" opacity="0.45"/>
+<use href="#wave" x="84" y="29.4" opacity="0.46"/>
+<use href="#wave" x="88" y="30.799999999999997" opacity="0.48"/>
+<use href="#wave" x="92" y="32.199999999999996" opacity="0.49"/>
+<use href="#wave" x="96" y="33.599999999999994" opacity="0.51"/>
+<use href="#wave" x="100" y="35" opacity="0.53"/>
+<use href="#wave" x="104" y="36.4" opacity="0.54"/>
+<use href="#wave" x="108" y="37.8" opacity="0.55"/>
+<use href="#wave" x="112" y="39.199999999999996" opacity="0.57"/>
+<use href="#wave" x="116" y="40.599999999999994" opacity="0.58"/>
+<use href="#wave" x="120" y="42" opacity="0.60"/>
+<use href="#wave" x="124" y="43.4" opacity="0.61"/>
+<use href="#wave" x="128" y="44.8" opacity="0.63"/>
+<use href="#wave" x="132" y="46.199999999999996" opacity="0.65"/>
+ </g>
+ <g id="star" fill="#71dfff"><path d="M0-17Q1 0 16 0Q1 1 0 17Q-1 1-16 0Q-1 0 0-17"/></g>
+</defs>
+<ellipse cx="404" cy="447" rx="195" ry="12" fill="#1446c5" opacity=".33" filter="url(#blur)"/>
+<g transform="rotate(-16 400 250)" stroke="#6bafff">
+<ellipse cx="400" cy="250" rx="371" ry="128" opacity=".7"/>
+<ellipse cx="400" cy="250" rx="395" ry="143" opacity=".7" stroke-dasharray="3 10"/>
+<ellipse cx="400" cy="250" rx="334" ry="107" opacity=".4"/>
+</g>
+<g transform="translate(313 40) rotate(13) skewX(-7)">
+<use href="#rect" y="7" fill="#4073d7"/>
+<use href="#rect" fill="url(#glass)" stroke="#daffff" stroke-width="3"/>
+<path d="M0 43H383V91H0Z" fill="#204ebf" opacity=".63"/>
+<path d="M290 122H345" stroke="white" stroke-width="13" stroke-linecap="round" opacity=".75"/>
+</g>
+<g transform="translate(155 180) rotate(-14) skewX(2)">
+<use href="#rect" y="20" fill="#081d8a" opacity=".46" filter="url(#blur)"/>
+<use href="#rect" y="9" fill="#15258d" stroke="#598aff" stroke-width="2"/>
+<use href="#rect" y="5" fill="url(#glass)"/>
+<use href="#rect" fill="url(#card)" stroke="#adebff" stroke-width="2"/>
+<g clip-path="url(#cut)"><use href="#waves"/><circle cx="417" cy="233" r="165" stroke="#a1baff" stroke-opacity=".15" stroke-width="57"/></g>
+<g fill="white"><image x="22" y="18" width="35" height="35" href="BRAND_ICON"/>
+<text x="66" y="45" font-family="Arial,sans-serif" font-weight="bold" font-size="22">BRAND_LABEL</text></g>
+<g transform="translate(31 86)">
+<rect width="57" height="43" rx="9" fill="url(#metal)" stroke="#f6ffff"/>
+<path d="M0 13H16L24 5V0M0 30H16L24 38V43M16 13V30M57 13H40L32 5V0M57 30H40L32 38V43M40 13V30M16 21H0M40 21H57" stroke="#627797"/>
+</g>
+<g stroke="white" stroke-width="3" stroke-linecap="round"><path d="M104 102q4 5 0 11m6-16q7 10 0 21m6-26q10 15 0 31"/></g>
+<path d="M34 163H245" stroke="#effaff" stroke-width="7" stroke-linecap="round" stroke-dasharray="0 13 0 13 0 13 0 28"/>
+<path d="M34 199H109M127 199H159" stroke="#d7e6ff" stroke-width="7" stroke-linecap="round" opacity=".75"/>
+<circle cx="310" cy="183" r="23" fill="#83f8ff"/><circle cx="338" cy="183" r="23" fill="white" opacity=".72"/>
+</g>
+<g transform="translate(593 325) rotate(12) scale(.94 1)">
+<circle cy="12" r="67" fill="#071d79" opacity=".45" filter="url(#blur)"/>
+<circle cx="7" cy="4" r="67" fill="#087cae"/>
+<circle cx="4" cy="2" r="67" fill="url(#glass)"/>
+<circle r="66" fill="url(#mint)" stroke="#deffff" stroke-width="3"/>
+<circle r="57" stroke="#caffff" stroke-opacity=".6"/>
+<path d="M-27 1L-8 20 27-20" stroke="#008aa0" stroke-opacity=".5" transform="translate(1 4)" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M-27 1L-8 20 27-20" stroke="white" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<g fill="url(#dot)"><circle cx="87" cy="349" r="16"/><circle cx="701" cy="101" r="12"/><circle cx="204" cy="85" r="8"/></g>
+<use href="#star" x="136" y="156"/><use href="#star" x="685" y="288"/><use href="#star" x="510" y="413"/>
+</svg>

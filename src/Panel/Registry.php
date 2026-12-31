@@ -3,6 +3,7 @@
 namespace Chencongbao\LaravelVbenMultiAdmin\Panel;
 
 use Chencongbao\LaravelVbenMultiAdmin\Contracts\Action;
+use Chencongbao\LaravelVbenMultiAdmin\Management\Catalog;
 use LogicException;
 
 final class Registry
@@ -14,6 +15,10 @@ final class Registry
         foreach (glob($root.'/*/panel.php') ?: [] as $file) {
             $dir = dirname($file);
             $p = require $file;
+            $p['require_totp'] ??= app()->isProduction();
+            if (! is_bool($p['require_totp'])) {
+                throw new LogicException('Invalid require_totp');
+            }
             $id = $p['id'] ?? '';
             if (! preg_match('/^[a-z][a-z0-9-]{0,47}$/D', $id) || ! trim($p['name'] ?? '') ||
                 ! is_int($p['user_type'] ?? null) || $p['user_type'] < 1 ||
@@ -25,13 +30,17 @@ final class Registry
                 if (! preg_match('~^(/[a-z0-9][a-z0-9_-]*)+$~D', $path)) {
                     throw new LogicException("Invalid $key: $file");
                 }
-                foreach (array_column($this->items, $key) as $old) {
-                    if (str_starts_with($old.'/', $path.'/') || str_starts_with($path.'/', $old.'/')) {
-                        throw new LogicException("Overlapping $key: $file");
-                    }
-                }
+            }
+            self::checkPaths($p, ['path' => '/vendor/multi-admin', 'api_prefix' => '/vendor/multi-admin']);
+            self::checkPaths(['path' => $p['path']], ['api_prefix' => $p['api_prefix']]);
+            foreach ($this->items as $other) {
+                self::checkPaths($p, $other);
             }
             $permissions = require $dir.'/permissions.php';
+            Catalog::validate($p, $permissions);
+            if (($p['management'] ?? false) === true) {
+                $permissions += Catalog::definitions();
+            }
             $menus = is_file($dir.'/menus.php') ? require $dir.'/menus.php' : [];
             $routes = is_file($dir.'/routes.php') ? require $dir.'/routes.php' : [];
             foreach ($permissions as $key => $label) {
@@ -58,6 +67,18 @@ final class Registry
                 }
             }
             $this->items[$id] = array_merge($p, compact('permissions', 'menus', 'routes'));
+        }
+    }
+
+    public static function checkPaths(array $panel, array $other): void
+    {
+        $keys = ['path' => true, 'api_prefix' => true];
+        foreach (array_intersect_key($panel, $keys) as $path) {
+            foreach (array_intersect_key($other, $keys) as $old) {
+                if (str_starts_with($old.'/', $path.'/') || str_starts_with($path.'/', $old.'/')) {
+                    throw new LogicException('Overlapping panel or API paths');
+                }
+            }
         }
     }
 

@@ -6,3 +6,8 @@ dist/
 *.log
 .env
 /examples/.preview.sqlite*
+/examples/.preview-management.sqlite*
+/examples/.preview-security.*
+
+/examples/.preview-operations.sqlite*
+/examples/.preview-admin.sqlite*

@@ -8,6 +8,7 @@ import type {
   PreferencesExtension,
 } from './types';
 
+import { COLOR_PRESETS } from './constants';
 import { markRaw, reactive, readonly, watch } from 'vue';
 
 import { StorageManager } from '@vben-core/shared/cache';
@@ -40,7 +41,7 @@ class PreferenceManager {
   private state: Preferences;
 
   constructor() {
-    this.cache = new StorageManager();
+    this.cache = new StorageManager({ prefix: 'multi-admin-bootstrap' });
     // 构造函数不再同步读取缓存，使用默认值初始化
     // 真正的缓存加载在 initPreferences 中完成（已经是 async）
     this.state = reactive<Preferences>({ ...defaultPreferences });
@@ -144,6 +145,16 @@ class PreferenceManager {
       ?.locale;
     if (cachedLocale) {
       mergedPreference.app.locale = cachedLocale;
+    }
+    const cachedTheme = (cachedPreferences as Partial<Preferences>).theme;
+    const selected = COLOR_PRESETS.find(
+      (item) =>
+        item.type === cachedTheme?.builtinType &&
+        item.color === cachedTheme?.colorPrimary,
+    );
+    if (selected) {
+      mergedPreference.theme.builtinType = selected.type;
+      mergedPreference.theme.colorPrimary = selected.color;
     }
     const cachedExpandOnHover = (
       cachedPreferences as Partial<Preferences>

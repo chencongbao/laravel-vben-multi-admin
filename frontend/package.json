@@ -27,7 +27,7 @@
     "dev": "pnpm -F @multi/web dev",
     "build": "pnpm -F @multi/web build",
     "typecheck": "pnpm -F @multi/web typecheck",
-    "postinstall": "pnpm -r run stub --if-present"
+    "postinstall": "pnpm -r --if-present run stub"
   },
   "devDependencies": {
     "@changesets/changelog-github": "catalog:",

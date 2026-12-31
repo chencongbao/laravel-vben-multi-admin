@@ -1,0 +1,11 @@
+<?php
+
+namespace Chencongbao\LaravelVbenMultiAdmin\Management\Forms;
+
+final class Browse extends Input
+{
+    public function rules(): array
+    {
+        return ['page' => 'sometimes|integer|min:1|max:10000', 'q' => ['sometimes', 'nullable', 'string', 'max:48', 'regex:/^[\pL\pN ._@-]*$/uD']];
+    }
+}

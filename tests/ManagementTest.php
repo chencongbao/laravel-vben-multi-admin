@@ -2,10 +2,22 @@
 
 namespace MultiAdminTests;
 
+use Chencongbao\Foundation\Contracts\ClientIpResolver;
 use Chencongbao\LaravelVbenMultiAdmin\Contracts\AuditSink;
-use Chencongbao\LaravelVbenMultiAdmin\Management\Catalog;
+use Chencongbao\LaravelVbenMultiAdmin\Management\Denied;
+use Chencongbao\LaravelVbenMultiAdmin\Models\Management\AccountRole;
+use Chencongbao\LaravelVbenMultiAdmin\Models\Management\Role;
 use Chencongbao\LaravelVbenMultiAdmin\MultiAdminServiceProvider;
+use Chencongbao\LaravelVbenMultiAdmin\Panel\Context;
+use Chencongbao\LaravelVbenMultiAdmin\Services\Auth\LoginCaptcha;
+use Chencongbao\LaravelVbenMultiAdmin\Services\Logs\ActivityJournal;
+use Chencongbao\LaravelVbenMultiAdmin\Services\Logs\ActivityLog;
+use Chencongbao\LaravelVbenMultiAdmin\Services\Logs\ActivitySchema;
+use Chencongbao\LaravelVbenMultiAdmin\Services\Logs\Operation;
+use Chencongbao\LaravelVbenMultiAdmin\Services\Management\Catalog;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\QueryException;
+use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Laravel\Sanctum\SanctumServiceProvider;
@@ -16,6 +28,8 @@ require_once __DIR__.'/../examples/Directory.php';
 
 final class ManagementTest extends TestCase
 {
+    use ChecksListQueries;
+
     private string $base = '/api/console/manage/';
 
     private string $token;
@@ -70,6 +84,20 @@ final class ManagementTest extends TestCase
         $this->save('roles/create', ['code' => 'viewer', 'label' => '查询角色']);
     }
 
+    public function test_foundation_client_ip_is_used_for_captcha_without_trusting_arbitrary_headers(): void
+    {
+        config(['client_ip.nodes' => ['edge' => [
+            'domains' => ['admin.test'], 'proxies' => ['192.0.2.1'], 'headers' => ['X-Real-IP'],
+        ]]]);
+        $this->app->forgetInstance(ClientIpResolver::class);
+        $method = new \ReflectionMethod(LoginCaptcha::class, 'scoped');
+        foreach ([['admin.test', '192.0.2.1', '203.0.113.7'], ['admin.test', '192.0.2.2', '192.0.2.2'], ['other.test', '192.0.2.1', '192.0.2.1']] as [$host, $peer, $expected]) {
+            $request = Request::create('https://'.$host, 'POST', [], [], [], ['REMOTE_ADDR' => $peer, 'HTTP_X_REAL_IP' => '203.0.113.7', 'HTTP_X_FORWARDED_FOR' => '198.51.100.1']);
+            $this->assertSame($expected, $method->invoke(null, $request, 'test')->ip());
+            $this->assertSame($peer, $request->server('REMOTE_ADDR'));
+        }
+    }
+
     public function test_panel_translation_coverage(): void
     {
         $root = __DIR__.'/../frontend/apps/web-antd/src/locales/';
@@ -98,6 +126,99 @@ final class ManagementTest extends TestCase
         }
         $this->save('menus/edit', $data + ['label' => 'menu.reports']);
         $this->getJson('/api/console/menus')->assertOk()->assertJsonFragment(['title' => 'menu.reports']);
+    }
+
+    public function test_model_auto_and_explicit_merge_and_role_names_survive_rename(): void
+    {
+        $this->create();
+        $this->save('users/assign', ['id' => 3, 'roles' => [3]]);
+        $this->save('roles/edit', ['id' => 3, 'label' => '新名称', 'active' => false]);
+        $events = DB::table('vma_events')->where('method', 'POST')->where('status', 200);
+        foreach (['users/create', 'roles/create', 'users/assign', 'roles/edit'] as $op) {
+            $this->assertSame(1, (clone $events)->where('endpoint', 'manage/'.$op)->count());
+        }
+        $edit = json_decode((clone $events)->where('endpoint', 'manage/roles/edit')->value('details'), true);
+        $this->assertSame('updated', $edit['model_activity']['kind']);
+        $this->assertSame('manage/roles/edit', $edit['action']);
+        $this->assertSame('查询角色', $edit['before']['label']);
+        $this->assertSame('新名称', $edit['after']['label']);
+        $assign = (array) (clone $events)->where('endpoint', 'manage/users/assign')->first();
+        $diff = Operation::changes($assign, json_decode($assign['details'], true));
+        $this->assertSame('查询角色 (#3)', $diff[0]['after']);
+        $this->assertTrue($diff[0]['relation']);
+        $this->assertNull(ActivityJournal::current());
+    }
+
+    public function test_activity_context_rejects_foreign_models_and_foreign_names(): void
+    {
+        $ctx = new Context('console', '1', 'preview-console', []);
+        $journal = new ActivityJournal($ctx, 1);
+        DB::transaction(function () use ($journal, $ctx) {
+            foreach ([['studio', 'preview-studio'], ['console', 'another']] as [$panel,$subject]) {
+                $m = (new Role)->newFromBuilder(compact('panel', 'subject') + ['id' => 8]);
+                try {
+                    $journal->capture($m, [], ['label' => 'private'], 'created');
+                    $this->fail('Wrong scope accepted');
+                } catch (Denied $e) {
+                    $this->assertSame('invalid_activity_scope', $e->getMessage());
+                }
+            }
+            $this->expectException(Denied::class);
+            ActivitySchema::snapshot(new AccountRole, [], ['roles' => [2]], $ctx);
+        });
+    }
+
+    public function test_manual_and_auto_transactions_redact_and_do_not_leak_rolled_back_edits(): void
+    {
+        $journal = new ActivityJournal(new Context('console', '1', 'preview-console', []), 1);
+        request()->attributes->set(ActivityJournal::class, $journal);
+        try {
+            DB::transaction(function () use ($journal) {
+                $role = Role::findOrFail(1);
+                $role->forceFill(['label' => 'First'])->save();
+                try {
+                    DB::transaction(function () use ($role) {
+                        $role->forceFill(['label' => 'discarded'])->save();
+                        throw new \RuntimeException('abort');
+                    });
+                } catch (\RuntimeException) {
+                }
+                $role->refresh();
+                ActivityLog::action('roles.rename')->subject($role)->after(['password' => 'sensitive-test'])->remark('secret=hidden')->save();
+                $second = Role::query()->findOrFail(1);
+                $second->forceFill(['label' => 'Last'])->save();
+                $meta = [];
+                $journal->flush(['panel' => 'console', 'account' => '1', 'subject' => 'preview-console'], $meta, hrtime(true));
+                $this->assertSame('系统管理员', $meta['before']['label']);
+                $this->assertSame('Last', $meta['after']['label']);
+                $this->assertSame('***', $meta['note']);
+                $this->assertStringNotContainsString('sensitive-test', json_encode($meta));
+                $this->assertStringNotContainsString('discarded', json_encode($meta));
+            });
+        } finally {
+            request()->attributes->remove(ActivityJournal::class);
+        }
+        $this->expectException(\LogicException::class);
+        ActivityLog::action('roles.rename')->subject(Role::findOrFail(1))->save();
+    }
+
+    public function test_model_enum_and_sensitive_field_translation(): void
+    {
+        request()->headers->set('Accept-Language', 'en-US');
+        $m = new class extends Model
+        {
+            protected $table = 'vma_roles';
+
+            public function activityConfig(): array
+            {
+                return ['fields' => ['mode', 'secret_key', 'internal'], 'enums' => ['mode' => AuditTestMode::class], 'sensitive' => ['internal']];
+            }
+        };
+        $data = ActivitySchema::snapshot($m, ['mode' => 'f'], ['mode' => 's', 'secret_key' => 'LEAK', 'internal' => 'LEAK'], new Context('console', '1', 'preview-console', []));
+        $this->assertStringNotContainsString('LEAK', json_encode($data));
+        $changes = Operation::changes(['status' => 200, 'endpoint' => 'actions/example'], $data);
+        $this->assertStringContainsString('Fixed', json_encode($changes));
+        $this->assertStringContainsString('Smart', json_encode($changes));
     }
 
     public function test_grant_revoke_and_audit(): void
@@ -299,4 +420,10 @@ final class ManagementTest extends TestCase
         $this->withToken($this->token)->getJson('/api/studio/preferences/columns?page_key=users')->assertUnauthorized();
         $this->postJson($path.'/save', ['revision' => 1, 'columns' => []] + $payload)->assertOk()->assertJsonPath('revision', 2);
     }
+}
+
+enum AuditTestMode: string
+{
+    case fixed = 'f';
+    case smart = 's';
 }

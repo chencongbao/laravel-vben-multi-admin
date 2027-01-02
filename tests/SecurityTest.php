@@ -4,6 +4,7 @@ namespace MultiAdminTests;
 
 use Chencongbao\LaravelVbenMultiAdmin\MultiAdminServiceProvider;
 use Chencongbao\LaravelVbenMultiAdmin\Panel\Context;
+use Chencongbao\LaravelVbenMultiAdmin\Panel\Locales;
 use Chencongbao\LaravelVbenMultiAdmin\Panel\Registry;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
@@ -156,6 +157,27 @@ final class SecurityTest extends TestCase
         $this->postJson($path.'edit', $payload)->assertForbidden();
     }
 
+    public function test_new_language_survives_legacy_edits_and_never_crosses_panels(): void
+    {
+        $catalog = json_decode(file_get_contents(__DIR__.'/../resources/locales.json'), true, flags: JSON_THROW_ON_ERROR);
+        $catalog['languages']['fr-FR'] = ['label' => 'Français', 'laravel' => 'fr', 'ant' => 'fr_FR'];
+        app()->instance(Locales::class, new Locales($catalog));
+        $path = $this->base.'brand/';
+        $payload = $this->getJson($path.'read')->assertOk()->json();
+        unset($payload['app_name']);
+        $payload += ['login' => 'console', 'password' => getenv('VMA_PREVIEW_PASSWORD'), 'reason' => 'Language test'];
+        $payload['translations']['fr-FR']['title'] = '<invalid>';
+        $this->postJson($path.'edit', $payload)->assertStatus(422);
+        $payload['translations']['fr-FR']['title'] = 'Portail';
+        $saved = $this->postJson($path.'edit', $payload)->assertOk()->assertJsonPath('translations.fr-FR.title', 'Portail');
+        unset($payload['translations']);
+        $payload['version'] = $saved->json('version');
+        $payload['brand_en'] = 'Updated';
+        $this->postJson($path.'edit', $payload)->assertOk();
+        $this->getJson('/api/console/branding')->assertOk()->assertJsonPath('translations.fr-FR.title', 'Portail')->assertJsonPath('translations.en-US.brand', 'Updated');
+        $this->getJson('/api/studio/branding')->assertOk()->assertJsonPath('translations.fr-FR.title', '');
+    }
+
     public function test_panel_brand_is_public_but_writes_are_scoped(): void
     {
         $path = '/api/console/manage/brand/';
@@ -178,8 +200,13 @@ final class SecurityTest extends TestCase
         $this->getJson('/api/console/branding')->assertOk()->assertJsonPath('logo_mode', 'payment')->assertJsonPath('logo_color', '#1abcee')->assertJsonPath('logo_text', 'NP')->assertJsonPath('brand', 'North Pay')->assertJsonPath('brand_en', 'North EN')->assertJsonMissingPath('app_name')->assertJsonMissingPath('password')->assertJsonMissingPath('reason');
         config(['app.name' => 'DifferentApp']);
         app('translator')->addLines(['admin.differentapp' => 'Other Brand'], 'en');
-        $this->getJson('/api/console/branding')->assertJsonPath('brand', '管理中心')->assertJsonPath('brand_en', 'Other Brand');
+        $this->getJson('/api/console/branding')->assertJsonPath('brand', 'North Pay')->assertJsonPath('brand_en', 'North EN');
+        app('translator')->addLines(['panels.differentapp.console.login.title' => '项目登录'], 'zh_CN');
+        app('translator')->addLines(['panels.differentapp.console.login.title' => 'Project login'], 'en');
+        $this->getJson('/api/console/branding')->assertJsonPath('title', '支付中心')->assertJsonPath('title_en', 'Project login');
+        $this->getJson('/api/studio/branding')->assertJsonPath('title', '');
         config(['app.name' => $appName]);
+        $this->getJson('/api/console/branding')->assertJsonMissing(['title' => '项目登录']);
         $this->getJson('/api/studio/branding')->assertOk()->assertJsonPath('brand', '协作工作台');
         DB::table('vma_role_permissions')->where('permission', 'console.manage.brand.edit')->delete();
         $this->postJson($path.'edit', $payload)->assertForbidden();

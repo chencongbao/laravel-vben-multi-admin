@@ -2,13 +2,7 @@
 
 namespace Chencongbao\LaravelVbenMultiAdmin\Models;
 
-use Illuminate\Database\Eloquent\Model;
+use Chencongbao\LaravelVbenMultiAdmin\Models\Management\Permission as ModuleClass;
 
-final class Permission extends Model
-{
-    protected $table = 'vma_permissions';
-
-    public $timestamps = false;
-
-    public const AUDIT_FIELDS = ['label', 'active', 'position'];
-}
+/** @deprecated Use the module namespace. */
+class_alias(ModuleClass::class, __NAMESPACE__.'\\Permission');

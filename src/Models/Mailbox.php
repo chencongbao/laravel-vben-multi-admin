@@ -2,13 +2,7 @@
 
 namespace Chencongbao\LaravelVbenMultiAdmin\Models;
 
-use Illuminate\Database\Eloquent\Model;
+use Chencongbao\LaravelVbenMultiAdmin\Models\Profile\Mailbox as ModuleClass;
 
-final class Mailbox extends Model
-{
-    protected $table = 'vma_mailboxes';
-
-    public $timestamps = false;
-
-    public const AUDIT_FIELDS = [];
-}
+/** @deprecated Use the module namespace. */
+class_alias(ModuleClass::class, __NAMESPACE__.'\\Mailbox');

@@ -1,70 +1,94 @@
-import { createRouter, createWebHistory, type RouteRecordRaw } from "vue-router";
-import { $t } from "@vben/locales";
-import { watchEffect, markRaw, ref, type Component } from "vue";
-import { useAccessStore, useTabbarStore } from "@vben/stores";
+import type { MenuRecordRaw } from '@vben/types';
+
+import { type Component, markRaw, ref, watchEffect } from 'vue';
 import {
-    LayoutGrid,
-    Settings,
-    LockKeyhole,
+    createRouter,
+    createWebHistory,
+    type RouteRecordRaw,
+} from 'vue-router';
+
+import {
     BookOpenText,
-    UserRoundPen,
-    List,
-    InspectionPanel,
-    Menu,
     Grid,
-    PanelLeft,
-    SquareCheckBig,
+    InspectionPanel,
+    LayoutGrid,
+    List,
+    LockKeyhole,
     MailCheck,
-} from "@vben/icons";
-import type { MenuRecordRaw } from "@vben/types";
-import { base, panel, brandName } from "./panel";
-import { me, menus, limited, modulesAllowed, allowedSecurity, permissions } from "./session";
-const entry = base + "/login";
-export const profilePath = base + "/_/profile";
+    Menu,
+    PanelLeft,
+    Settings,
+    SquareCheckBig,
+    UserRoundPen,
+} from '@vben/icons';
+import { $t } from '@vben/locales';
+import { useAccessStore, useTabbarStore } from '@vben/stores';
+
+import { layout, pages } from 'virtual:panel-extension';
+
+import { base, brandName, panel } from './panel';
+import { pageFor, type PanelPage } from './panelRoutes';
+import {
+    allowedSecurity,
+    limited,
+    me,
+    menus,
+    modulesAllowed,
+    permissions,
+} from './session';
+const entry = base + '/login';
+export const profilePath = base + '/_/profile';
 export const home = ref(entry);
 export const router = createRouter({
     history: createWebHistory(),
     routes: [
         {
             path: entry,
-            component: () => import("./Auth.vue"),
+            component: () => import('./Auth.vue'),
             children: [
                 {
-                    path: base + "/forgot-password",
-                    name: "ForgotPassword",
-                    component: () => import("./Recovery.vue"),
-                    meta: { title: "business.forgot" },
+                    path: base + '/forgot-password',
+                    name: 'ForgotPassword',
+                    component: () => import('./Recovery.vue'),
+                    meta: { title: 'business.forgot' },
                 },
                 {
-                    path: "",
-                    name: "Login",
-                    component: () => import("./Login.vue"),
-                    meta: { title: "business.signIn" },
+                    path: '',
+                    name: 'Login',
+                    component: () => import('./Login.vue'),
+                    meta: { title: 'business.signIn' },
                 },
             ],
         },
         {
             path: base,
-            name: "Shell",
-            component: () => import("./Layout.vue"),
+            name: 'Shell',
+            component: layout ?? (() => import('./Layout.vue')),
             meta: { title: panel.name, hideInBreadcrumb: true },
             children: [],
         },
-        { path: "/:pathMatch(.*)*", redirect: () => (me.value ? home.value : entry) },
+        {
+            path: '/:pathMatch(.*)*',
+            redirect: () => (me.value ? home.value : entry),
+        },
     ],
 });
 router.beforeEach((to) => {
-    if (!me.value) return to.name === "Login" || to.name === "ForgotPassword" || entry;
-    if (to.name === "Login" || to.name === "Shell") return home.value;
+    if (to.name === 'ForgotPassword' && panel.modules?.password_reset === false)
+        return entry;
+    if (!me.value)
+        return to.name === 'Login' || to.name === 'ForgotPassword' || entry;
+    if (to.name === 'Login' || to.name === 'Shell') return home.value;
     if (!allowed.has(to.path)) return home.value;
-    if (to.hash || Object.keys(to.query).length) return to.path;
+    if (to.hash || Object.keys(to.query).length > 0) return to.path;
     return true;
 });
 watchEffect(() => {
     const title = router.currentRoute.value.meta.title;
-    if (title) document.title = $t(String(title)) + " · " + brandName.value;
+    if (title) document.title = $t(String(title)) + ' · ' + brandName.value;
 });
 const icons: Record<string, Component> = {
+    panels: PanelLeft,
     users: UserRoundPen,
     roles: Grid,
     permissions: SquareCheckBig,
@@ -95,24 +119,33 @@ export async function activate(refresh = false, target?: string) {
     const nav: MenuRecordRaw[] = [];
     const routes: RouteRecordRaw[] = [];
     clearRoutes();
-    const workspace = () => import("./Workspace.vue");
-    const business = () => import("./Business.vue");
-    function leaf(path: string, title: string, id?: string, logSource?: string) {
+    const workspace = () => import('./Workspace.vue');
+    const business = () => import('./Business.vue');
+    function leaf(
+        path: string,
+        title: string,
+        id?: string,
+        logSource?: string,
+        page?: PanelPage,
+    ) {
         const icon = markRaw((id && icons[id]) || LayoutGrid);
-        const name = "View:" + path;
+        const name = 'View:' + path;
         if (
             allowed.has(path) ||
-            path === base + "/forgot-password" ||
+            path === base + '/forgot-password' ||
             path === entry ||
-            !path.startsWith(base + "/")
+            !path.startsWith(base + '/')
         )
-            throw new Error("后台路由配置冲突");
-        if (!allowed.size) home.value = path;
+            throw new Error('后台路由配置冲突');
+        if (allowed.size === 0) home.value = path;
         allowed.add(path);
+        const moduleView =
+            id === 'panels' ? () => import('./ReleaseCenter.vue') : business;
+        const view = id ? moduleView : (page?.load ?? workspace);
         routes.push({
             path,
             name,
-            component: id === "profile" ? () => import("./Profile.vue") : id ? business : workspace,
+            component: id === 'profile' ? () => import('./Profile.vue') : view,
             meta: {
                 title,
                 icon,
@@ -125,10 +158,22 @@ export async function activate(refresh = false, target?: string) {
         return { path, name: title, icon };
     }
     if (!limited.value) {
-        for (const m of menus.value) nav.push(leaf(m.path, m.title));
-        if (!nav.length) nav.push(leaf(base + "/home", "menu.home"));
+        for (const m of menus.value) {
+            const page = pageFor(
+                pages,
+                m.path,
+                base,
+                panel.id,
+                permissions.value,
+                panel.modules?.extensions !== false,
+            );
+            if (page !== false)
+                nav.push(leaf(m.path, m.title, undefined, undefined, page));
+        }
+        if (nav.length === 0) nav.push(leaf(base + '/home', 'menu.home'));
     }
-    leaf(profilePath, "menu.profile", "profile");
+    if (limited.value || panel.modules?.profile !== false)
+        leaf(profilePath, 'menu.profile', 'profile');
     function group(
         id: string,
         name: string,
@@ -139,40 +184,60 @@ export async function activate(refresh = false, target?: string) {
         if (visible) {
             items = visible.filter((v) => items.some((m) => m.id === v.id));
         }
-        if (!items.length) return;
-        const path = base + "/_/" + id;
-        const children = items.map((m) => leaf(path + "/" + m.id, m.label, m.id));
+        if (items.length === 0) return;
+        const path = base + '/_/' + id;
+        const children = items.map((m) =>
+            leaf(path + '/' + m.id, m.label, m.id),
+        );
         const menu = { name, path, icon: markRaw(icon), children };
         nav.push(menu);
     }
-    group("access", "menu.access", UserRoundPen, [
-        ...modulesAllowed.value.filter((m) => !["settings", "dictionary"].includes(m.id)),
-        ...allowedSecurity.value.filter((m) => m.id === "devices"),
+    group('access', 'menu.access', UserRoundPen, [
+        ...modulesAllowed.value.filter(
+            (m) => !['dictionary', 'settings'].includes(m.id),
+        ),
+        ...allowedSecurity.value.filter((m) => m.id === 'devices'),
     ]);
     group(
-        "system",
-        "menu.system",
+        'system',
+        'menu.system',
         Settings,
-        modulesAllowed.value.filter((m) => ["settings", "dictionary"].includes(m.id)),
+        modulesAllowed.value.filter((m) =>
+            ['dictionary', 'settings'].includes(m.id),
+        ),
     );
-    const logs = allowedSecurity.value.filter((m) => m.id === "operation" || m.id === "login");
-    if (logs.length) {
+    if (
+        !limited.value &&
+        panel.id === 'admin' &&
+        me.value?.super_admin &&
+        panel.modules?.management !== false
+    ) {
+        nav.push(leaf(base + '/_/panels', 'menu.panelCenter', 'panels'));
+    }
+    const logs = allowedSecurity.value.filter(
+        (m) => m.id === 'operation' || m.id === 'login',
+    );
+    if (logs.length > 0) {
         const sources = (me.value?.log_sources ?? []).map((s) => s.id);
         const children = sources.map((source) => {
             const remote = source !== panel.id;
-            const path = base + "/_/audit" + (remote ? "/" + source : "");
-            const key = "audit_" + source.replaceAll("-", "_");
-            const name = "menu.panel_" + key;
+            const path = base + '/_/audit' + (remote ? '/' + source : '');
+            const key = 'audit_' + source.replaceAll('-', '_');
+            const name = 'menu.panel_' + key;
             return {
                 name,
                 path,
                 icon: markRaw(InspectionPanel),
                 children: logs
-                    .filter((m) => permissions.value.includes("admin.audit." + source + "." + m.id))
+                    .filter((m) =>
+                        permissions.value.includes(
+                            'admin.audit.' + source + '.' + m.id,
+                        ),
+                    )
                     .map((m) =>
                         leaf(
-                            path + "/" + m.id,
-                            remote ? "menu." + key + "_" + m.id : m.label,
+                            path + '/' + m.id,
+                            remote ? 'menu.' + key + '_' + m.id : m.label,
                             m.id,
                             remote ? source : undefined,
                         ),
@@ -180,24 +245,32 @@ export async function activate(refresh = false, target?: string) {
             };
         });
         nav.push({
-            name: "menu.logs",
-            path: base + "/_/logs",
+            name: 'menu.logs',
+            path: base + '/_/logs',
             icon: markRaw(BookOpenText),
-            children: children.filter((c) => c.children.length),
+            children: [
+                ...children.filter((c) => c.children.length),
+                ...(logs.some((m) => m.id === 'login') &&
+                permissions.value.includes('admin.manage.blacklist.read')
+                    ? [
+                          leaf(
+                              base + '/_/logs/blacklist',
+                              'menu.blacklist',
+                              'blacklist',
+                          ),
+                      ]
+                    : []),
+            ],
         });
     }
-    for (const route of routes) remove.push(router.addRoute("Shell", route));
+    for (const route of routes) remove.push(router.addRoute('Shell', route));
     access.setAccessCodes([...permissions.value]);
     access.setAccessMenus(nav);
     access.setAccessRoutes(routes);
     access.setIsAccessChecked(true);
+    const fallback = refresh && allowed.has(prev) ? prev : home.value;
     await router.replace({
-        path:
-            target && allowed.has(target)
-                ? target
-                : refresh && allowed.has(prev)
-                  ? prev
-                  : home.value,
+        path: target && allowed.has(target) ? target : fallback,
         force: true,
     });
 }

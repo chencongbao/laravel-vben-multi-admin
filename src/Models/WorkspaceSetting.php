@@ -2,13 +2,7 @@
 
 namespace Chencongbao\LaravelVbenMultiAdmin\Models;
 
-use Illuminate\Database\Eloquent\Model;
+use Chencongbao\LaravelVbenMultiAdmin\Models\Management\WorkspaceSetting as ModuleClass;
 
-final class WorkspaceSetting extends Model
-{
-    protected $table = 'vma_workspace_settings';
-
-    public $timestamps = false;
-
-    public const AUDIT_FIELDS = ['page_size', 'welcome'];
-}
+/** @deprecated Use the module namespace. */
+class_alias(ModuleClass::class, __NAMESPACE__.'\\WorkspaceSetting');

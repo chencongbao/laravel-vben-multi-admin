@@ -1,4 +1,4 @@
-import "./sizes.css";
+import './sizes.css';
 
-export type ControlSize = "small" | "default" | "large";
-export const defaultControlSize: ControlSize = "default";
+export type ControlSize = 'default' | 'large' | 'small';
+export const defaultControlSize: ControlSize = 'default';

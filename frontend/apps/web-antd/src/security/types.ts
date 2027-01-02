@@ -1,0 +1,48 @@
+export type Tab = 'devices' | 'login' | 'operation' | 'security';
+export type Factor = { enabled: boolean; required: boolean; revision: number };
+export type Pending = { challenge: string; expires_in: number; qr: string };
+export type Row = {
+    account: string;
+    action_key?: string;
+    can_block?: boolean;
+    changes?: {
+        after: string;
+        before: string;
+        field: string;
+        key?: string;
+        masked?: boolean;
+        relation?: boolean;
+    }[];
+    client?: string;
+    context?: Record<string, unknown>;
+    created_at?: string;
+    current?: boolean;
+    description?: string;
+    duration_ms?: number;
+    endpoint?: string;
+    historical_name?: boolean;
+    id?: string;
+    ip?: string;
+    ip_block?: {
+        expires_at?: null | string;
+        reason?: string;
+        type: 'auto' | 'manual';
+    };
+    method?: string;
+    network?: string;
+    note?: string;
+    organization?: string;
+    panel?: string;
+    permission?: string;
+    reason?: string;
+    revocable?: boolean;
+    seen?: string;
+    started?: string;
+    status?: number;
+    table_label?: string;
+    target_account?: string;
+    target_name?: string;
+    timeline?: { created_at: string; description: string; id: number }[];
+    trace?: string;
+    username?: string;
+};

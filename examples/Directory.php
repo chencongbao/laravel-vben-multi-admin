@@ -4,12 +4,13 @@ namespace MultiAdminExample;
 
 use Chencongbao\LaravelVbenMultiAdmin\Contracts\AccountDirectory;
 use Chencongbao\LaravelVbenMultiAdmin\Contracts\BoundEmailDirectory;
-use Chencongbao\LaravelVbenMultiAdmin\Contracts\LoginAuditDirectory;
 use Chencongbao\LaravelVbenMultiAdmin\Contracts\LogDirectory;
-use Chencongbao\LaravelVbenMultiAdmin\Management\Catalog;
+use Chencongbao\LaravelVbenMultiAdmin\Contracts\LoginAuditDirectory;
 use Chencongbao\LaravelVbenMultiAdmin\Management\Denied;
 use Chencongbao\LaravelVbenMultiAdmin\Panel\Context;
 use Chencongbao\LaravelVbenMultiAdmin\Panel\Registry;
+use Chencongbao\LaravelVbenMultiAdmin\Services\Logs\LogsActivity;
+use Chencongbao\LaravelVbenMultiAdmin\Services\Management\Catalog;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Auth\User;
@@ -20,6 +21,7 @@ use Laravel\Sanctum\HasApiTokens;
 final class PreviewAccount extends User
 {
     use HasApiTokens;
+    use LogsActivity;
 
     public const AUDIT_FIELDS = ['username', 'label', 'active', 'created'];
 
@@ -27,11 +29,11 @@ final class PreviewAccount extends User
 
     protected $hidden = ['password'];
 }
-final class Directory implements AccountDirectory, BoundEmailDirectory, LoginAuditDirectory, LogDirectory
+final class Directory implements AccountDirectory, BoundEmailDirectory, LogDirectory, LoginAuditDirectory
 {
     public function logAccounts(int $type): \Illuminate\Database\Query\Builder
     {
-        return DB::table('preview_accounts')->where('user_type',$type)->select(['id as actor_id','subject as actor_subject','username as actor_name']);
+        return DB::table('preview_accounts')->where('user_type', $type)->select(['id as actor_id', 'subject as actor_subject', 'username as actor_name']);
     }
 
     public function recoveryById(string $id, int $type): ?Model
@@ -78,7 +80,7 @@ final class Directory implements AccountDirectory, BoundEmailDirectory, LoginAud
     public function members(Context $context): Builder
     {
         return PreviewAccount::where('subject', $context->subject)->where('user_type', $this->type($context))
-            ->select('id', 'username', 'label', 'active', 'protected');
+            ->select('id', 'username', 'label', 'active', 'protected', 'user_type', 'subject');
     }
 
     private function type(Context $ctx): int

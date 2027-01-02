@@ -1,6 +1,20 @@
-import { existsSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
-import { defineConfig } from "@vben/vite-config";
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import process from 'node:process';
+
+import { defineConfig } from '@vben/vite-config';
+import { readExtension } from './panel-extension.mjs';
+const panelId = process.env.VMA_PANEL ?? 'admin';
+const root = process.env.VMA_PANEL_ROOT ?? resolve(process.cwd(), 'src/panels');
+const localeFile = resolve(process.cwd(), '../../../resources/locales.json');
+const catalog = JSON.parse(readFileSync(localeFile, 'utf8'));
+const languages = Object.keys(catalog.languages);
+const extension = readExtension(
+    root,
+    panelId,
+    languages,
+    resolve(process.cwd(), 'src/panels'),
+);
 export default defineConfig(async () => ({
     application: {
         archiver: false,
@@ -12,79 +26,124 @@ export default defineConfig(async () => ({
     },
     vite: {
         publicDir: false,
+        resolve: {
+            dedupe: ['vue', 'vue-router', 'pinia', 'ant-design-vue'],
+            alias: {
+                '@panel/ui': resolve(process.cwd(), 'src/panel-ui.ts'),
+                '@panel/layout': resolve(process.cwd(), 'src/Layout.vue'),
+                '@panel/workspace': resolve(process.cwd(), 'src/Workspace.vue'),
+            },
+        },
+
         plugins: [
             {
-                name: "panel-workspace",
+                name: 'panel-boundary',
+                enforce: 'pre',
+                load(id: string) {
+                    extension.guard(id);
+                },
+            },
+
+            {
+                name: 'panel-workspace',
                 transformIndexHtml(html: string) {
-                    if (!process.env.VMA_DEV_META || process.env.NODE_ENV === "production")
+                    if (
+                        !process.env.VMA_DEV_META ||
+                        process.env.NODE_ENV === 'production'
+                    )
                         return html;
                     const meta = JSON.parse(process.env.VMA_DEV_META);
                     return {
                         html,
                         tags: [
                             {
-                                tag: "meta",
-                                attrs: { name: "panel", content: JSON.stringify(meta) },
-                                injectTo: "head" as const,
+                                tag: 'meta',
+                                attrs: {
+                                    name: 'panel',
+                                    content: JSON.stringify(meta),
+                                },
+                                injectTo: 'head' as const,
                             },
                         ],
                     };
                 },
                 resolveId(id: string) {
-                    if (id === "virtual:panel-locales") return "\0panel-locales";
-                    if (id === "virtual:panel-workspace") return "\0panel-workspace";
+                    if (id === 'virtual:panel-extension')
+                        return '\0panel-extension';
+                    if (id === 'virtual:languages') return 'virtual:languages';
+                    if (id === 'virtual:panel-locales')
+                        return '\0panel-locales';
+                    if (id === 'virtual:panel-workspace')
+                        return '\0panel-workspace';
                 },
                 load(id: string) {
-                    if (id !== "\0panel-workspace" && id !== "\0panel-locales") return;
-                    const panel = process.env.VMA_PANEL ?? "admin";
-                    if (!/^[a-z][a-z0-9-]{0,47}$/.test(panel)) throw new Error("Invalid panel");
-                    if (id === "\0panel-locales") {
-                        const messages = Object.fromEntries(
-                            ["zh-CN", "en-US"].map((lang) => {
-                                return [
-                                    lang,
-                                    Object.fromEntries(
-                                        ["menu", "business", "permissions"].map((group) => {
-                                            const file = resolve(
-                                                process.cwd(),
-                                                "src/panels",
-                                                panel,
-                                                "locales",
-                                                lang,
-                                                group + ".json",
-                                            );
-                                            this.addWatchFile(file);
-                                            return [
-                                                group,
-                                                existsSync(file)
-                                                    ? JSON.parse(readFileSync(file, "utf8"))
-                                                    : {},
-                                            ];
-                                        }),
-                                    ),
-                                ];
-                            }),
+                    if (id === 'virtual:languages') {
+                        this.addWatchFile(localeFile);
+                        const imports = languages.map((code, index) => {
+                            const ant = catalog.languages[code].ant;
+                            if (!/^[a-zA-Z0-9_]+$/.test(ant))
+                                throw new Error('Invalid Ant locale');
+                            return (
+                                'import locale' +
+                                index +
+                                ' from "ant-design-vue/es/locale/' +
+                                ant +
+                                '";'
+                            );
+                        });
+                        const entries = languages.map(
+                            (code, index) =>
+                                JSON.stringify(code) + ':locale' + index,
                         );
-                        return "export default " + JSON.stringify(messages);
+                        return (
+                            imports.join('\n') +
+                            'export const components={' +
+                            entries.join(',') +
+                            '};export default ' +
+                            JSON.stringify(catalog)
+                        );
                     }
-                    const path = resolve(process.cwd(), "src/panels", panel, "Workspace.vue");
-                    return existsSync(path)
-                        ? "export { default } from " + JSON.stringify(path)
-                        : "export default undefined";
+                    if (
+                        ![
+                            '\0panel-workspace',
+                            '\0panel-locales',
+                            '\0panel-extension',
+                        ].includes(id)
+                    )
+                        return;
+                    for (const path of extension.paths) this.addWatchFile(path);
+                    if (id === '\0panel-extension') return extension.code;
+                    if (id === '\0panel-locales')
+                        return (
+                            'export default ' +
+                            JSON.stringify(extension.locales)
+                        );
+                    return extension.workspace
+                        ? 'export { default } from ' +
+                              JSON.stringify(extension.workspace)
+                        : 'export default undefined';
                 },
             },
         ],
         server: {
-            host: "127.0.0.1",
+            fs: {
+                allow: [
+                    resolve(process.cwd(), '../..'),
+                    resolve(root, panelId),
+                ],
+            },
+            host: '127.0.0.1',
             cors: false,
             strictPort: true,
             proxy: {
-                [process.env.VMA_DEV_API ?? "/api"]: {
-                    target: process.env.VMA_DEV_TARGET ?? "http://127.0.0.1:8513",
+                [process.env.VMA_DEV_API ?? '/api']: {
+                    target:
+                        process.env.VMA_DEV_TARGET ?? 'http://127.0.0.1:8513',
                     changeOrigin: true,
                 },
-                "/favicon.ico": {
-                    target: process.env.VMA_DEV_TARGET ?? "http://127.0.0.1:8513",
+                '/favicon.ico': {
+                    target:
+                        process.env.VMA_DEV_TARGET ?? 'http://127.0.0.1:8513',
                     changeOrigin: true,
                 },
             },

@@ -16,7 +16,7 @@ Laravel 13 多后台基础包。PHP 8.5、Sanctum 4、可选 Vben 5.7 + Ant Desi
 在宿主 Laravel 根目录执行。使用 PHP 8.5。构建机器还需 Node 22.18+、pnpm 和完整的包前端工作区。首次在包内 frontend 运行 `pnpm install --frozen-lockfile --ignore-scripts` 和 `pnpm -r --if-present run stub`，上线前运行 `pnpm typecheck`。只提供页面和静态资源的服务器无需运行 Node 服务。
 
 ```sh
-php artisan migrate
+php artisan multi-admin:install --check
 php artisan multi-admin:install
 php artisan multi-admin:sync-catalog --dry-run
 php artisan multi-admin:sync-catalog
@@ -25,7 +25,9 @@ php artisan multi-admin:publish --panel=admin
 php artisan multi-admin:versions --panel=admin
 ```
 
-安装初始化 Admin 配置及数据库目录。请先完成迁移，启用外键。重复运行保留原文件，不创建用户、不迁移数据库。先按宿主接入说明配置身份实现。配置目录默认是 app/Panels。独立预览可以使用 frontend_panels 指向另一个配置目录，预览 HTTP 入口的 panels 应与其一致。勿让不同环境复用同一个发布目录。
+默认安装会检查数据库，按需运行 Laravel 标准用户和缓存迁移、包内 database/identity 与 database/migrations，发布缺失的配置，创建 Admin 和目录权限，初始化两个账号并发布 resources/prebuilt/admin。无需 Node 或 pnpm。首次可指定 --path=/console 和 --name=运营中心。--skip-frontend 只处理后端。--check 只做预检。已存在的用户身份必须匹配原有迁移记录、账号编号、类型及主体。重复安装保留密码、角色、配置和当前前端版本。
+
+安装时按提示输入两组不同密码。自动化由密钥管理系统向进程环境临时注入（不读取 .env 文件中的初始密码） CMSADMIN_INITIAL_PASSWORD 和 ADMIN_INITIAL_PASSWORD，使用 --no-interaction。勿写入代码、日志或命令行参数。生产环境须先绑定 AuditSink，启用 HTTPS，准备 APP_KEY、GD 和支持原子锁的缓存。生产初始密码至少 14 字节，非生产至少 10 字节，最长 64 字节。默认创建 cmsadmin（编号 1）与 admin（编号 2，仅系统首页）。安装后按命令给出的地址访问。配置了自定义身份服务时，保留宿主原有管理模式，仅创建目录并同步权限，须由宿主自行迁移和初始化账号。
 
 ```sh
 php artisan multi-admin:make Merchant --user-type=2 --label=商户后台 --path=/merchant --api-prefix=/api/merchant
@@ -79,11 +81,11 @@ unset VMA_PREVIEW_PASSWORD
 ## 接入 Laravel 宿主
 
 1. 在宿主配置 Composer path 仓库指向本包目录。独立仓库已有首个提交后可按当前开发分支引入。包通过 Composer 自动发现服务提供者。
-2. 运行 `php artisan vendor:publish --tag=multi-admin-config`。宿主负责 Sanctum 令牌表、用户和主体表。确保 Sanctum 迁移只加载一次。包自动加载基础表及管理模块迁移，执行迁移前在隔离库审核 `php artisan migrate --pretend`。
-3. 实现 `Contracts/IdentityProvider`，在发布的配置中指定 `identity_provider`。账号模型需支持 Authenticatable 和 HasApiTokens。认证实现负责密码验证及所需的二次挑战。每次 activeSubject 调用必须检查账号、唯一扩展和主体状态，返回稳定且全局唯一的主体键，如 `merchant:42`。不合格返回 null。认证、令牌、角色与审计应使用同一数据库连接。
-4. 配置宿主身份提供者后运行 `php artisan vendor:publish --tag=multi-admin-install`，首次安装只发布 Admin 配置，不创建业务账号。参考 `stubs/Panels`，为每个入口建立 `app/Panels/<Name>/panel.php` 和 `permissions.php`。可选 `menus.php` 和 `routes.php`。修改后重建路由和配置缓存。缺少身份实现、重复编号、路径冲突或未声明权限会阻断注册。
+2. 默认运行 `php artisan multi-admin:install`。沿用旧迁移文件名，已存在的兼容 Sanctum 表可直接复用。包自动加载基础表及管理模块迁移，执行迁移前在隔离库审核 `php artisan migrate --pretend`。
+3. 默认使用 Services/PanelDirectory 与 Models/User。需要改用宿主认证时，实现 `Contracts/IdentityProvider`，在发布的配置中指定 `identity_provider`。账号模型需支持 Authenticatable 和 HasApiTokens。认证实现负责密码验证及所需的二次挑战。每次 activeSubject 调用必须检查账号、唯一扩展和主体状态，返回稳定且全局唯一的主体键，如 `merchant:42`。不合格返回 null。认证、令牌、角色与审计应使用同一数据库连接。
+4. 仅在使用自定义认证并单独发布目录时运行 `php artisan vendor:publish --tag=multi-admin-install`，首次安装只发布 Admin 配置，不创建业务账号。参考 `stubs/Panels`，为每个入口建立 `app/Panels/<Name>/panel.php` 和 `permissions.php`。可选 `menus.php` 和 `routes.php`。修改后重建路由和配置缓存。缺少身份实现、重复编号、路径冲突或未声明权限会阻断注册。
 5. 宿主授权流程负责写入 `vma_roles`、`vma_user_roles` 和 `vma_role_permissions`。文件限定可执行范围，vma_panels、vma_permissions、vma_menus、vma_permission_menus 保存目录，vma_role_menus 保存角色菜单范围。新增后台自动同步，其他端菜单和权限定义由 Admin 的受保护超级管理员集中维护。角色关联时写完整权限码，如 `admin.workspace.read`。每次请求将有效角色授权与当前入口声明取交集。没有隐式超管。
-6. 宿主由 Frontend/Entry.php 注入当前页面的 panel 元数据。每个 panel.php 独立设置 id、name、user_type、path、api_prefix、brand、color、logo。未配置的路径返回 404。新增后台默认使用通用工作台，可在 frontend/apps/web-antd/src/panels/<id>/Workspace.vue 自定义后构建。当前示例使用内存令牌，刷新后重新登录。Vben 工作区通用源码来自本机既有 5.7 Starter，许可证见 [frontend/LICENSE](frontend/LICENSE)。未引入旧单后台的业务页面或 PHP 包。
+6. 宿主由 Frontend/Entry.php 注入当前页面的 panel 元数据。每个 panel.php 独立设置 id、name、user_type、path、api_prefix、brand、color、logo。未配置的路径返回 404。新增后台默认使用通用工作台，可在 frontend/apps/web-antd/src/panels/<id>/Workspace.vue 自定义后构建。Vben 工作区通用源码来自本机既有 5.7 Starter，许可证见 [frontend/LICENSE](frontend/LICENSE)。未引入旧单后台的业务页面或 PHP 包。
 
 ## 接口
 
@@ -189,7 +191,7 @@ unset VMA_PREVIEW_PASSWORD
 
 执行包迁移后，在开启 management 的后台为可信平台管理角色分配 manage.settings.read、manage.brand.read 和 manage.brand.edit（带后台 ID 前缀）。多主体后台请在 panel.php 指定 brand_subject 为负责该后台的管理主体，避免将全后台展示权限授予普通租户。保存需要当前密码、已启用的动态验证码及修改原因。权限、版本及审计在同一事务校验。
 
-品牌按小写 APP_NAME 和后台 ID 隔离。默认取 lang/zh_CN/admin.php、lang/en/admin.php 中以下划线或连字符等组成的小写应用名对应的文案，panel.php 可用 lang_key 覆盖语言键。中文缺省沿用面板 brand 或 name，英文留空跟随中文。系统设置中保存的名称优先。切换 APP_NAME 后重新读取对应配置，修改 Laravel 环境配置时应同步更新配置缓存。
+品牌和验证码策略按固定后台 ID 隔离。升级前保持原 APP_NAME 和面板注册，备份后执行迁移，核对有效策略后再改名。仅复制匹配原名称和面板的配置，保留未知来源记录且不覆盖新值。独立项目使用独立数据库。默认取 lang/zh_CN/admin.php、lang/en/admin.php 中以下划线或连字符等组成的小写应用名对应的文案，panel.php 可用 lang_key 覆盖语言键。中文缺省沿用面板 brand 或 name，英文留空跟随中文。系统设置中保存的名称优先。切换 APP_NAME 仅重新匹配默认译文，宿主可指定 fallback_lang_key。请固定各部署自身的 CACHE_PREFIX、REDIS_PREFIX 和 SESSION_COOKIE。修改 Laravel 环境配置时应同步更新配置缓存。
 
 登录前 GET {api_prefix}/branding 仅返回公开展示字段，请勿上传敏感材料。图片需要 PHP GD，客户端缩放，服务端验证尺寸并重新编码。发布支持品牌设置的前端一次后，保存自动更新当前窗口并通知同源标签页，其他窗口聚焦或前台每 30 秒同步。回退展示可重新保存原值，前端回滚不清空 vma_brands。
 
@@ -205,7 +207,7 @@ unset VMA_PREVIEW_PASSWORD
 
 ## 登录行为验证
 
-本包直接依赖 chencongbao/tianai-captcha-php ^0.1.0。单独开发本包时将验证码包检出到同级目录，宿主只需在根 repositories 配置两处本地 path。保留自动发现，本包在 register 阶段设置 tianai.routes_enabled=false，关闭全局接口。后台在 panel.php 显式设置 login_captcha 为 true，未启用的后台沿用原登录流程。依赖 PHP GD 和支持跨请求存储、原子锁的 Laravel 默认缓存，多实例应共用缓存。启用前先部署新前端，重建已有路由缓存。回滚旧前端前须同步恢复此前的面板配置。
+本包直接依赖 chencongbao/tianai-captcha-php ^1.0，由 Composer 从 Packagist 安装。宿主只为多后台包配置本地 path 软链接。保留自动发现，本包在 register 阶段设置 tianai.routes_enabled=false，关闭全局接口。后台在 panel.php 显式设置 login_captcha 为 true，未启用的后台沿用原登录流程。依赖 PHP GD 和支持跨请求存储、原子锁的 Laravel 默认缓存，多实例应共用缓存。启用前先部署新前端，重建已有路由缓存。回滚旧前端前须同步恢复此前的面板配置。
 
 点击登录后按当前策略弹出行为验证，后台提供 captcha/client、captcha/gen、captcha/check。题目默认 90 秒有效，登录凭证默认 120 秒有效，绑定后台、IP 及客户端，登录前一次性核销。验证通过且密码正确后，已绑定 Google 的账号收到 otp_challenge，前端以 captcha_token 传回，附带当前账号、密码和动态验证码。第二步限时 60 秒并绑定用户名，完成前不会签发登录令牌。取消或超时后重新登录。请勿记录提交内容、轨迹或凭证。
 
@@ -222,3 +224,7 @@ unset VMA_PREVIEW_PASSWORD
 头像左侧依次为当前页面刷新、通知、锁屏和确认退出。通知仅展示空状态。POST security/lock 仅锁定当前会话，刷新后由 me 返回锁定状态。锁定时仅允许查询锁定状态、退出或 POST security/unlock，解锁需当前账号密码和已启用的 Google 动态验证码。解锁后重新读取权限、菜单和原路径。回退到不支持锁屏的旧版前先解锁或退出，遗留锁定会话需重新登录。
 
 列表组件从 frontend/apps/web-antd/src/components/list 引入。ListPage 提供筛选、刷新、工具栏和分页，ListField 统一搜索输入布局，ListTable 复用 Vxe Grid。只读接口 page_size 支持 10、20、50，权限与菜单按完整树在本地分页。当前页导出由服务端再次鉴权并限制字段，仅受保护超级管理员可用。
+
+### 扩展语言
+
+前后端共用 resources/locales.json。当前仅开启 zh-CN 和 en-US，每个面板可通过 locales 和 default_locale 限定语言与默认值。新增语种时配置 label、laravel、ant，不添加 legacy 后缀。同步维护 resources/lang/{语言代码}、frontend/apps/web-antd/src/locales/{语言代码}、Vben 和宿主译文。执行 pnpm check:locales、pnpm typecheck 及后端测试后重新构建各面板前端。语言链为当前、面板默认、系统回退。品牌 translations 在原 JSON 内按语言代码保存，原有中文及英文键继续兼容。

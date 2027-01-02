@@ -1,31 +1,36 @@
 <script setup lang="ts">
-import { computed, inject, ref, watch, onBeforeUnmount } from "vue";
-import { Button, Checkbox, InputNumber, Alert, message } from "ant-design-vue";
-import { Settings, GripVertical, ArrowUp, ArrowDown } from "@vben/icons";
-import { $t } from "@vben/locales";
-import Drawer from "../../PanelDrawer.vue";
-import { api } from "../../session";
+import { computed, inject, onBeforeUnmount, ref, watch } from 'vue';
+
+import { ArrowDown, ArrowUp, GripVertical, Settings } from '@vben/icons';
+import { $t } from '@vben/locales';
+
+import { Alert, Button, Checkbox, InputNumber, message } from 'ant-design-vue';
+
+import Drawer from '../../PanelDrawer.vue';
+import { api } from '../../session';
 import {
+    type Choice,
     columnHost,
     fieldOf,
-    mergeLayout,
     type GridColumn,
-    type Choice,
     type Layout,
-} from "./columns";
+    mergeLayout,
+} from './columns';
 
-const props = defineProps<{ pageKey: string; columns: GridColumn[] }>();
+const props = defineProps<{ columns: GridColumn[]; pageKey: string }>();
 const emit = defineEmits<{ change: [value: Choice[]] }>();
 const host = inject(columnHost, null);
-const ready = ref(false),
-    open = ref(false),
-    saving = ref(false),
-    error = ref("");
-const draft = ref<Choice[]>([]),
-    drag = ref(-1),
-    hover = ref(-1);
+const error = ref('');
+const open = ref(false);
+const ready = ref(false);
+const saving = ref(false);
+const draft = ref<Choice[]>([]);
+const drag = ref(-1);
+const hover = ref(-1);
 const layout = ref<Layout>({ revision: 0, columns: [] });
-const byKey = computed(() => new Map(props.columns.map((c) => [fieldOf(c), c])));
+const byKey = computed(
+    () => new Map(props.columns.map((c) => [fieldOf(c), c])),
+);
 const invalid = computed(
     () =>
         !draft.value.some((i) => i.visible) ||
@@ -44,25 +49,26 @@ onBeforeUnmount(() => {
     epoch++;
     if (host) host.paused.value = false;
 });
-const reason = (e: unknown) => (e instanceof Error ? e.message : $t("business.actionFailed"));
+const reason = (e: unknown) =>
+    e instanceof Error ? e.message : $t('business.actionFailed');
 async function read() {
     const current = ++epoch;
     ready.value = false;
-    error.value = "";
+    error.value = '';
     saving.value = false;
     open.value = false;
     layout.value = { revision: 0, columns: [] };
-    emit("change", []);
+    emit('change', []);
     try {
         const result = await api<Layout>(
-            "preferences/columns?page_key=" + encodeURIComponent(props.pageKey),
+            'preferences/columns?page_key=' + encodeURIComponent(props.pageKey),
         );
         if (current !== epoch) return;
         layout.value = result;
         ready.value = true;
-        emit("change", result.columns);
-    } catch (e) {
-        if (current === epoch) error.value = reason(e);
+        emit('change', result.columns);
+    } catch (error_) {
+        if (current === epoch) error.value = reason(error_);
     }
 }
 watch(() => props.pageKey, read, { immediate: true });
@@ -72,7 +78,7 @@ function show() {
         return;
     }
     draft.value = mergeLayout(props.columns, layout.value.columns);
-    error.value = "";
+    error.value = '';
     open.value = true;
 }
 function move(from: number, to: number) {
@@ -92,32 +98,33 @@ async function persist(columns: Choice[]) {
     if (!ready.value || saving.value) return;
     const current = epoch;
     saving.value = true;
-    error.value = "";
+    error.value = '';
     try {
-        const result = await api<Layout>("preferences/columns/save", {
+        const result = await api<Layout>('preferences/columns/save', {
             page_key: props.pageKey,
             revision: layout.value.revision,
             columns,
         });
         if (current !== epoch) return;
         layout.value = result;
-        emit("change", result.columns);
+        emit('change', result.columns);
         open.value = false;
-        message.success($t("business.saved"), 1);
-    } catch (e) {
+        message.success($t('business.saved'), 1);
+    } catch (error_) {
         if (current !== epoch) return;
-        error.value = reason(e);
+        error.value = reason(error_);
         if (!open.value) message.error(error.value);
-        if ((e as { status?: number }).status === 409) {
-            message.warning($t("business.conflict"));
+        if ((error_ as { status?: number }).status === 409) {
+            message.warning($t('business.conflict'));
             void read();
-        } else emit("change", [...layout.value.columns]);
+        } else emit('change', [...layout.value.columns]);
     } finally {
         if (current === epoch) saving.value = false;
     }
 }
 function resize(field: string, width: number) {
-    if (!ready.value || saving.value || open.value || !Number.isFinite(width)) return;
+    if (!ready.value || saving.value || open.value || !Number.isFinite(width))
+        return;
     const values = mergeLayout(props.columns, layout.value.columns);
     const item = values.find((v) => v.field === field);
     if (!item) return;
@@ -132,17 +139,26 @@ defineExpose({ resize });
             :loading="saving || (!ready && !error)"
             :title="error || $t('business.columns')"
             @click="show"
-            ><Settings :size="16" />{{
-                !ready && error ? $t("business.retryColumns") : $t("business.columns")
-            }}</Button
         >
+            <Settings :size="16" />
+            {{
+                !ready && error
+                    ? $t('business.retryColumns')
+                    : $t('business.columns')
+            }}
+        </Button>
     </Teleport>
-    <Drawer :busy="saving" :open="open" :title="$t('business.columns')" @close="open = false">
-        <p class="guide">{{ $t("business.columnHelp") }}</p>
+    <Drawer
+        :busy="saving"
+        :open="open"
+        :title="$t('business.columns')"
+        @close="open = false"
+    >
+        <p class="guide">{{ $t('business.columnHelp') }}</p>
         <div class="prefs">
             <div class="line head">
-                <span>{{ $t("business.columnName") }}</span
-                ><span>{{ $t("business.columnWidth") }}</span>
+                <span>{{ $t('business.columnName') }}</span>
+                <span>{{ $t('business.columnWidth') }}</span>
             </div>
             <div
                 v-for="(item, i) in draft"
@@ -161,19 +177,23 @@ defineExpose({ resize });
                         $event.dataTransfer?.setData('text/plain', item.field);
                     "
                     @dragend="drag = hover = -1"
-                    ><GripVertical :size="17"
-                /></span>
-                <Checkbox v-model:checked="item.visible">{{
-                    byKey.get(item.field)?.title
-                }}</Checkbox>
+                >
+                    <GripVertical :size="17" />
+                </span>
+                <Checkbox v-model:checked="item.visible">
+                    {{ byKey.get(item.field)?.title }}
+                </Checkbox>
                 <InputNumber
                     :value="item.width"
                     :aria-label="byKey.get(item.field)?.title"
                     :min="80"
                     :max="800"
                     :precision="0"
-                    :placeholder="String(byKey.get(item.field)?.width ?? $t('business.autoWidth'))"
-                    @update:value="(v) => (item.width = typeof v === 'number' ? v : undefined)"
+                    :placeholder="$t('business.autoWidth')"
+                    @update:value="
+                        (v) =>
+                            (item.width = typeof v === 'number' ? v : undefined)
+                    "
                 />
                 <Button
                     type="text"
@@ -181,16 +201,18 @@ defineExpose({ resize });
                     :disabled="!i"
                     :aria-label="$t('business.moveUp')"
                     @click="move(i, i - 1)"
-                    ><ArrowUp :size="14"
-                /></Button>
+                >
+                    <ArrowUp :size="14" />
+                </Button>
                 <Button
                     type="text"
                     size="small"
                     :disabled="i === draft.length - 1"
                     :aria-label="$t('business.moveDown')"
                     @click="move(i, i + 1)"
-                    ><ArrowDown :size="14"
-                /></Button>
+                >
+                    <ArrowDown :size="14" />
+                </Button>
             </div>
         </div>
         <Alert
@@ -199,72 +221,94 @@ defineExpose({ resize });
             :message="error || $t('business.keepColumn')"
         />
         <div class="buttons">
-            <Button :disabled="saving" @click="draft = mergeLayout(columns, [])">{{
-                $t("business.restoreColumns")
-            }}</Button
-            ><Button :disabled="saving" @click="open = false">{{ $t("business.cancel") }}</Button
-            ><Button type="primary" :disabled="invalid" :loading="saving" @click="persist(draft)">{{
-                $t("business.save")
-            }}</Button>
+            <Button
+                :disabled="saving"
+                @click="draft = mergeLayout(columns, [])"
+            >
+                {{ $t('business.restoreColumns') }}
+            </Button>
+            <Button :disabled="saving" @click="open = false">
+                {{ $t('business.cancel') }}
+            </Button>
+            <Button
+                type="primary"
+                :disabled="invalid"
+                :loading="saving"
+                @click="persist(draft)"
+            >
+                {{ $t('business.save') }}
+            </Button>
         </div>
     </Drawer>
 </template>
 <style scoped>
 .guide {
-    font-size: 13px;
-    color: hsl(var(--muted-foreground));
-    line-height: 1.65;
     margin: 0 0 16px;
+    font-size: 13px;
+    line-height: 1.65;
+    color: hsl(var(--muted-foreground));
 }
+
 .prefs {
+    margin-bottom: 16px;
+    overflow: hidden;
     border: 1px solid hsl(var(--border));
     border-radius: 6px;
-    overflow: hidden;
-    margin-bottom: 16px;
 }
+
 .line {
     display: grid;
     grid-template-columns: 22px 1fr 84px 24px 24px;
-    align-items: center;
     gap: 5px;
+    align-items: center;
     padding: 10px 8px;
     border-bottom: 1px solid hsl(var(--border));
 }
+
 .line:last-child {
     border-bottom: none;
 }
+
 .line .ant-input-number {
     width: 100%;
 }
+
 .line.head {
-    background: hsl(var(--muted) / 0.6);
     font-size: 13px;
     font-weight: 600;
+    background: hsl(var(--muted) / 60%);
 }
+
 .head span:first-child {
     grid-column: 1/3;
     padding-left: 8px;
 }
+
 .head span:last-child {
     grid-column: 3/6;
 }
+
 .handle {
-    cursor: grab;
-    color: hsl(var(--muted-foreground));
     padding: 6px 0;
+    color: hsl(var(--muted-foreground));
+    cursor: grab;
 }
+
 .handle svg {
     pointer-events: none;
 }
+
 .over {
-    background: hsl(var(--primary) / 0.1);
+    background: hsl(var(--primary) / 10%);
     box-shadow: inset 0 -2px hsl(var(--primary));
 }
+
 .buttons {
     display: flex;
-    gap: 8px;
     flex-wrap: wrap;
+    gap: 8px;
 }
+
 .buttons button:first-child {
     margin-right: auto;
 }

@@ -2,13 +2,7 @@
 
 namespace Chencongbao\LaravelVbenMultiAdmin\Models;
 
-use Illuminate\Database\Eloquent\Model;
+use Chencongbao\LaravelVbenMultiAdmin\Models\Management\DictionaryEntry as ModuleClass;
 
-final class DictionaryEntry extends Model
-{
-    protected $table = 'vma_dictionary';
-
-    public $timestamps = false;
-
-    public const AUDIT_FIELDS = ['code', 'label', 'position', 'active'];
-}
+/** @deprecated Use the module namespace. */
+class_alias(ModuleClass::class, __NAMESPACE__.'\\DictionaryEntry');

@@ -2,16 +2,34 @@
 
 namespace Chencongbao\LaravelVbenMultiAdmin;
 
+use Chencongbao\LaravelVbenMultiAdmin\Panel\Locales;
+
 final class Messages
 {
     public static function locale(): string
     {
-        return request()->getPreferredLanguage(['zh', 'en']) === 'en' ? 'en-US' : 'zh-CN';
+        $locales = app(Locales::class);
+
+        return $locales->negotiate(request()->header('Accept-Language', ''), $locales->currentPanel());
     }
 
     public static function get(string $key, array $values = [], ?string $locale = null): string
     {
-        return trans('multi-admin::messages.'.$key, $values, $locale ?? self::locale());
+        return self::translate('multi-admin::messages.'.$key, $values, $locale);
+    }
+
+    public static function translate(string $key, array $values = [], ?string $locale = null): string
+    {
+        $locales = app(Locales::class);
+        foreach ($locales->chain($locale ?? self::locale(), $locales->currentPanel()) as $code => $definition) {
+            $language = str_starts_with($key, 'multi-admin::') ? $code : $definition['laravel'];
+            $value = app('translator')->get($key, $values, $language, false);
+            if (is_string($value) && $value !== $key && $value !== '') {
+                return $value;
+            }
+        }
+
+        return $key;
     }
 
     public static function error(int $status): string

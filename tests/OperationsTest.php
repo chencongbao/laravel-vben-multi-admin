@@ -2,12 +2,12 @@
 
 namespace MultiAdminTests;
 
-use Chencongbao\LaravelVbenMultiAdmin\Management\Catalog;
-use Chencongbao\LaravelVbenMultiAdmin\Management\Operations;
 use Chencongbao\LaravelVbenMultiAdmin\MultiAdminServiceProvider;
 use Chencongbao\LaravelVbenMultiAdmin\Panel\Context;
-use Chencongbao\LaravelVbenMultiAdmin\Security\PanelMailer;
-use Chencongbao\LaravelVbenMultiAdmin\Security\RecoveryMail;
+use Chencongbao\LaravelVbenMultiAdmin\Services\Auth\RecoveryMail;
+use Chencongbao\LaravelVbenMultiAdmin\Services\Management\Catalog;
+use Chencongbao\LaravelVbenMultiAdmin\Services\Management\Operations;
+use Chencongbao\LaravelVbenMultiAdmin\Services\Settings\PanelMailer;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Laravel\Sanctum\SanctumServiceProvider;

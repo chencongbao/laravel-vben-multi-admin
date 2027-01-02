@@ -2,18 +2,31 @@
 
 namespace Chencongbao\LaravelVbenMultiAdmin\Panel;
 
+use Chencongbao\LaravelVbenMultiAdmin\Messages;
 use Illuminate\Support\Str;
 
 final class PanelLabels
 {
+    public static function translations(string $locale, ?string $appName = null): array
+    {
+        $messages = app('translator')->get('panels', [], $locale, false);
+        $name = strtolower(trim((string) ($appName ?? config('app.name'))));
+        $fallback = config('laravel-vben-multi-admin.fallback_lang_key');
+        $project = $messages[$name] ?? (is_string($fallback) ? ($messages[$fallback] ?? []) : []);
+
+        return is_array($project) ? $project : [];
+    }
+
     // Resolve per request, after authorization. Never expose other projects' dictionaries.
     public static function messages(array $panel, array $sources): array
     {
-        $app = strtolower(trim(config('app.name', '')));
         $result = [];
-        foreach (['zh-CN' => 'zh_CN', 'en-US' => 'en'] as $client => $locale) {
-            $all = app('translator')->get('panels', [], $locale, false);
-            $project = is_array($all[$app] ?? null) ? $all[$app] : [];
+        $locales = app(Locales::class);
+        foreach ($locales->available($panel) as $client => $language) {
+            $project = [];
+            foreach (array_reverse($locales->chain($client, $panel)) as $entry) {
+                $project = array_replace_recursive($project, self::translations($entry['laravel'], $panel['app_name'] ?? null));
+            }
             $current = $project[$panel['id']] ?? [];
             $messages = [];
             foreach (['menu', 'permission'] as $group) {
@@ -27,16 +40,17 @@ final class PanelLabels
             foreach ($sources as $source) {
                 $id = $source['id'];
                 $entry = $project[$id] ?? [];
-                $english = $locale === 'en';
-                $fallback = $id === 'admin' ? ($english ? 'Admin' : '超管') : ($english ? Str::headline($id) : $source['name']);
+                $fallback = $id === 'admin' ? Messages::get('adminName', [], $client) : ($source['name'] ?? Str::headline($id));
                 $name = is_string($entry['name'] ?? null) && trim($entry['name']) !== '' ? $entry['name'] : $fallback;
                 $prefix = 'audit_'.str_replace('-', '_', $id);
-                $suffixes = $english ? ['category' => ' Logs', 'login' => ' Login Logs', 'operation' => ' Operation Logs']
-                    : ['category' => '日志', 'login' => '登录日志', 'operation' => '操作日志'];
-                foreach ($suffixes as $kind => $suffix) {
+                $messages['menu']['source_'.$prefix] = $name;
+                $base = 'protection_'.str_replace('-', '_', $id);
+                $messages['permission'][$base.'_read'] = Messages::get('protectionRead', ['name' => $name], $client);
+                $messages['permission'][$base.'_edit'] = Messages::get('protectionEdit', ['name' => $name], $client);
+                foreach (['category' => 'logCategory', 'login' => 'logLogin', 'operation' => 'logOperation'] as $kind => $translation) {
                     $key = $kind === 'category' ? 'panel_'.$prefix : $prefix.'_'.$kind;
                     $label = $entry['logs'][$kind] ?? null;
-                    $text = is_string($label) && trim($label) !== '' ? $label : $name.$suffix;
+                    $text = is_string($label) && trim($label) !== '' ? $label : Messages::get($translation, ['name' => $name], $client);
                     $messages['menu'][$key] = $text;
                     if ($kind !== 'category') {
                         $messages['permission'][$key] = $text;

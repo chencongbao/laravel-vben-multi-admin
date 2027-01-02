@@ -3,6 +3,9 @@
   "extends": "@vben/tsconfig/web-app.json",
   "compilerOptions": {
     "paths": {
+      "@panel/ui": ["./src/panel-ui.ts"],
+      "@panel/workspace": ["./src/Workspace.vue"],
+      "@panel/layout": ["./src/Layout.vue"],
       "#/*": ["./src/*"]
     }
   },

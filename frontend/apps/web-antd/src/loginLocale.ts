@@ -1,10 +1,13 @@
-import { computed } from "vue";
-import { preferences } from "@vben/preferences";
-import { panel } from "./panel";
-export const english = computed(() => preferences.app.locale === "en-US");
+import { computed } from 'vue';
+
+import { $t } from '@vben/locales';
+
+import { panel } from './panel';
 export const loginName = computed(() =>
-    english.value && panel.name === "总后台" ? "Admin" : panel.name,
+    panel.id === 'admin' && panel.name === '总后台'
+        ? $t('access.admin')
+        : panel.name,
 );
 export const loginTitle = computed(() =>
-    english.value ? "Sign in to " + loginName.value : "登录" + loginName.value,
+    $t('access.loginTitle', { name: loginName.value }),
 );

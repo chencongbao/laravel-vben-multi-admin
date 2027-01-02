@@ -1,0 +1,15 @@
+<?php
+
+namespace {{namespace}};
+
+use Chencongbao\LaravelVbenMultiAdmin\Services\Business\DataScope;
+
+final class {{class}}
+{
+    public function index({{request}}$request, DataScope $scope): array
+    {
+        $query = $scope->query();
+
+        return ['ids' => $query->limit(20)->pluck($query->getModel()->getQualifiedKeyName())];
+    }
+}

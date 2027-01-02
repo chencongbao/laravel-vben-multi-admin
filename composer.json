@@ -9,19 +9,54 @@
         "pragmarx/google2fa": "^9.1",
         "bacon/bacon-qr-code": "^3.1",
         "spatie/laravel-activitylog": "^4.10",
-        "chencongbao/tianai-captcha-php": "^0.1.0"
+        "chencongbao/tianai-captcha-php": "^1.0.1",
+        "chencongbao/foundation": "^1.11.9"
     },
-    "repositories": [{
-        "type": "path",
-        "url": "../tianai-captcha-php",
-        "options": {"symlink": true, "reference": "config", "versions": {"chencongbao/tianai-captcha-php": "0.1.0+local"}}
-    }],
     "require-dev": {
         "orchestra/testbench": "^11.0",
-        "phpunit/phpunit": "^12.5"
+        "phpunit/phpunit": "^12.5",
+        "laravel/pint": "^1.27",
+        "larastan/larastan": "^3"
     },
-    "autoload": {"psr-4": {"Chencongbao\\LaravelVbenMultiAdmin\\": "src/"}},
-    "autoload-dev": {"psr-4": {"MultiAdminTests\\": "tests/"}},
-    "extra": {"laravel": {"providers": ["Chencongbao\\LaravelVbenMultiAdmin\\MultiAdminServiceProvider"]}},
-    "archive": {"exclude": ["/frontend/**/node_modules", "/frontend/node_modules", "/frontend/apps/*/dist", "/tests", "/examples"]}
+    "autoload": {
+        "psr-4": {
+            "Chencongbao\\LaravelVbenMultiAdmin\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "MultiAdminTests\\": "tests/"
+        }
+    },
+    "extra": {
+        "laravel": {
+            "providers": [
+                "Chencongbao\\LaravelVbenMultiAdmin\\MultiAdminServiceProvider"
+            ]
+        }
+    },
+    "archive": {
+        "exclude": [
+            "/vendor",
+            "/.phpunit.cache",
+            "/.env*",
+            "/**/.env*",
+            "/frontend/**/node_modules",
+            "/frontend/node_modules",
+            "/frontend/apps/*/dist",
+            "/tests",
+            "/examples"
+        ]
+    },
+    "scripts": {
+        "test": "@php vendor/bin/phpunit",
+        "format": "@php vendor/bin/pint src config database routes tests examples",
+        "format:check": "@php vendor/bin/pint --test src config database routes tests examples",
+        "analyse": "@php vendor/bin/phpstan analyse --no-progress --memory-limit=1G",
+        "check": [
+            "@test",
+            "@analyse",
+            "@format:check"
+        ]
+    }
 }

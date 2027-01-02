@@ -2,13 +2,7 @@
 
 namespace Chencongbao\LaravelVbenMultiAdmin\Models;
 
-use Illuminate\Database\Eloquent\Model;
+use Chencongbao\LaravelVbenMultiAdmin\Models\Management\Device as ModuleClass;
 
-final class Device extends Model
-{
-    protected $table = 'vma_devices';
-
-    public $timestamps = false;
-
-    public const AUDIT_FIELDS = ['state'];
-}
+/** @deprecated Use the module namespace. */
+class_alias(ModuleClass::class, __NAMESPACE__.'\\Device');

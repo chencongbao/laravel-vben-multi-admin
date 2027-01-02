@@ -2,13 +2,7 @@
 
 namespace Chencongbao\LaravelVbenMultiAdmin\Models;
 
-use Illuminate\Database\Eloquent\Model;
+use Chencongbao\LaravelVbenMultiAdmin\Models\Settings\LoginPolicy as ModuleClass;
 
-final class LoginPolicy extends Model
-{
-    protected $table = 'vma_login_policies';
-
-    public $timestamps = false;
-
-    public const AUDIT_FIELDS = ['enabled', 'risk', 'require_totp', 'mode', 'types', 'ttl', 'proof_ttl', 'failures', 'minutes'];
-}
+/** @deprecated Use the module namespace. */
+class_alias(ModuleClass::class, __NAMESPACE__.'\\LoginPolicy');

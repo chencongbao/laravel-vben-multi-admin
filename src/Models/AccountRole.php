@@ -2,13 +2,7 @@
 
 namespace Chencongbao\LaravelVbenMultiAdmin\Models;
 
-use Illuminate\Database\Eloquent\Model;
+use Chencongbao\LaravelVbenMultiAdmin\Models\Management\AccountRole as ModuleClass;
 
-final class AccountRole extends Model
-{
-    protected $table = 'vma_user_roles';
-
-    public $timestamps = false;
-
-    public const AUDIT_FIELDS = ['roles'];
-}
+/** @deprecated Use the module namespace. */
+class_alias(ModuleClass::class, __NAMESPACE__.'\\AccountRole');

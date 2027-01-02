@@ -1,78 +1,124 @@
 <script setup lang="ts">
-import { ref, nextTick, onBeforeUnmount } from "vue";
-import { Modal, Button, Input } from "ant-design-vue";
-import { api } from "./session";
-import { panel } from "./panel";
-import { $t, $te } from "@vben/locales";
-import { english } from "./loginLocale";
+import { nextTick, onBeforeUnmount, ref } from 'vue';
+
+import { $t, $te } from '@vben/locales';
+
+import { Button, Input, Modal } from 'ant-design-vue';
+
+import PanelTitle from './components/PanelTitle.vue';
+import { activeLocale } from './languages';
+import { panel } from './panel';
+import { api } from './session';
+
 type Renderer = (
     box: HTMLElement,
     type: string,
-    receive: (res: { code: number; data?: { id?: string; preview?: boolean } }) => void,
+    receive: (res: {
+        code: number;
+        data?: { id?: string; preview?: boolean };
+    }) => void,
     level: () => void,
     endpoints: {
-        translate: (key: string) => string;
         hint: (text?: string) => string | undefined;
         question: unknown;
+        retry: () => void;
         submit: (data: object) => Promise<unknown>;
+        translate: (key: string) => string;
     },
 ) => Promise<void>;
 const client = window as Window & { enhancedCaptcha?: Renderer };
-const root = panel.api_prefix + "/captcha/";
-const step = ref<"captcha" | "otp" | "">(""),
-    box = ref<HTMLElement>(),
-    message = ref(""),
-    code = ref(""),
-    busy = ref(false);
+const root = panel.api_prefix + '/captcha/';
+const box = ref<HTMLElement>();
+const busy = ref(false);
+const code = ref('');
+const message = ref('');
+const step = ref<'' | 'captcha' | 'otp'>('');
 let resolve: ((value: string) => void) | undefined;
 let generation = 0;
-let preview = "";
-async function request(action: string, data: object) {
+let preview = '';
+let active: AbortController | undefined;
+async function request(action: string, data: object, signal: AbortSignal) {
     if (preview)
-        return api<any>("manage/security/" + (action === "gen" ? "preview" : "check"), data);
+        return api<any>(
+            'manage/security/' + (action === 'gen' ? 'preview' : 'check'),
+            data,
+            signal,
+        );
     const result = await fetch(root + action, {
-        method: "POST",
-        credentials: "omit",
+        method: 'POST',
+        credentials: 'omit',
+        signal,
+        redirect: 'error',
         headers: {
-            "Accept-Language": english.value ? "en-US" : "zh-CN",
-            "Content-Type": "application/json",
-            Accept: "application/json",
+            'Accept-Language': activeLocale.value,
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
         },
         body: JSON.stringify(data),
     });
+    if (!result.ok) throw new Error($t('access.unavailable'));
     return result.json();
 }
-function finish(value = "") {
+function finish(value = '') {
     generation++;
+    active?.abort();
+    active = undefined;
     const done = resolve;
     resolve = undefined;
-    step.value = "";
-    message.value = code.value = "";
+    step.value = '';
+    message.value = code.value = '';
     done?.(value);
 }
 onBeforeUnmount(() => finish());
 async function refresh() {
     const current = ++generation;
+    active?.abort();
+    const controller = new AbortController();
+    active = controller;
+    const { signal } = controller;
     busy.value = true;
-    message.value = "";
+    message.value = '';
     await nextTick();
     if (!box.value || current !== generation) return;
-    const node = document.createElement("div");
+    const node = document.createElement('div');
     box.value.replaceChildren(node);
+    const timeout = window.setTimeout(() => {
+        if (current !== generation) return;
+        generation++;
+        controller.abort();
+        node.replaceChildren();
+        busy.value = false;
+        message.value = $t('captcha.requestFailed');
+    }, 15_000);
+    signal.addEventListener('abort', () => clearTimeout(timeout), {
+        once: true,
+    });
     try {
-        const question = await request("gen", preview ? { type: preview } : {});
+        const question = await request(
+            'gen',
+            preview ? { type: preview } : {},
+            signal,
+        );
         if (current !== generation) return;
         if (!preview && question.code === 204) {
-            finish("disabled");
+            finish('disabled');
             return;
         }
-        if (question.code !== 200) throw Error();
+        if (question.code !== 200) throw new Error($t('access.unavailable'));
         if (!client.enhancedCaptcha)
             await new Promise<void>((ok, fail) => {
-                const script = document.createElement("script");
-                script.src = root + "client";
-                script.onload = () => ok();
-                script.onerror = fail;
+                const script = document.createElement('script');
+                script.src = root + 'client';
+                const cancel = () => {
+                    script.remove();
+                    fail(new Error($t('access.unavailable')));
+                };
+                signal.addEventListener('abort', cancel, { once: true });
+                script.addEventListener('load', () => {
+                    signal.removeEventListener('abort', cancel);
+                    ok();
+                });
+                script.addEventListener('error', cancel, { once: true });
                 document.head.append(script);
             });
         if (current !== generation) return;
@@ -81,79 +127,97 @@ async function refresh() {
             question.data.type,
             (res) => {
                 if (current !== generation) return;
-                if (preview && res.data?.preview) finish("preview");
+                if (preview && res.data?.preview) finish('preview');
                 else if (res.code === 200 && res.data?.id) finish(res.data.id);
-                else
-                    message.value = english.value
-                        ? "Verification failed. Try a new puzzle."
-                        : "验证未通过，请换一题重试";
+                else message.value = $t('access.challengeFailed');
             },
             () => {},
             {
                 question,
-                translate: (key) => $t("captcha." + key),
+                translate: (key) => $t('captcha.' + key),
                 hint: (text) =>
                     text
-                        ?.split(" → ")
+                        ?.split(' → ')
                         .map((part) =>
-                            $te("captcha.hints." + part) ? $t("captcha.hints." + part) : part,
+                            $te('captcha.hints.' + part)
+                                ? $t('captcha.hints.' + part)
+                                : part,
                         )
-                        .join(" → "),
-                submit: (data) => request("check", data),
+                        .join(' → '),
+                retry: () => {
+                    if (current === generation) void refresh();
+                },
+                submit: async (data) => {
+                    if (current !== generation)
+                        throw new Error($t('access.unavailable'));
+                    const timer = window.setTimeout(
+                        () => controller.abort(),
+                        15_000,
+                    );
+                    try {
+                        return await request('check', data, signal);
+                    } finally {
+                        clearTimeout(timer);
+                    }
+                },
             },
         );
-        if (current === generation && !node.querySelector("canvas")) throw Error();
+        if (current === generation && !node.querySelector('canvas'))
+            throw new Error($t('access.unavailable'));
     } catch {
         if (current === generation) {
             node.replaceChildren();
-            message.value = english.value
-                ? "Unable to load. Please retry."
-                : "暂时无法加载验证，请稍后重试";
+            message.value = $t('access.unavailable');
         }
     } finally {
+        clearTimeout(timeout);
         if (current === generation) busy.value = false;
     }
 }
-function ask(mode: "captcha" | "otp", type = ""): Promise<string> {
-    if (resolve) return Promise.resolve("");
+function ask(mode: 'captcha' | 'otp', type = ''): Promise<string> {
+    if (resolve) return Promise.resolve('');
     return new Promise((done) => {
         preview = type;
         resolve = done;
         step.value = mode;
-        code.value = message.value = "";
-        if (mode === "captcha") void refresh();
-        else void nextTick(() => document.querySelector<HTMLInputElement>("#login-otp")?.focus());
+        code.value = message.value = '';
+        if (mode === 'captcha') void refresh();
+        else
+            void nextTick(() =>
+                document.querySelector<HTMLInputElement>('#login-otp')?.focus(),
+            );
     });
 }
 defineExpose({ ask });
 </script>
 <template>
     <Modal
+        :closable="false"
         :open="!!step"
         :footer="null"
         :width="370"
         centered
         :mask-closable="false"
-        :title="
-            step === 'otp'
-                ? english
-                    ? 'Google Authenticator'
-                    : 'Google 双重认证'
-                : english
-                  ? 'Security verification'
-                  : '安全验证'
-        "
         @cancel="finish()"
     >
+        <template #title>
+            <PanelTitle @close="finish()">
+                {{
+                    step === 'otp'
+                        ? $t('access.google')
+                        : $t('access.verification')
+                }}
+            </PanelTitle>
+        </template>
         <div v-if="step === 'captcha'" class="pt-2">
             <div class="challenge" ref="box"></div>
             <div class="mt-3 flex items-center justify-between gap-3">
-                <span role="status" class="text-sm text-muted-foreground">{{
-                    busy ? (english ? "Loading…" : "加载中…") : message
-                }}</span>
-                <Button type="link" :disabled="busy" @click="refresh">{{
-                    english ? "New puzzle" : "换一题"
-                }}</Button>
+                <span role="status" class="text-sm text-muted-foreground">
+                    {{ busy ? $t('access.loading') : message }}
+                </span>
+                <Button type="link" :disabled="busy" @click="refresh">
+                    {{ $t('access.refreshChallenge') }}
+                </Button>
             </div>
         </div>
         <form
@@ -161,11 +225,7 @@ defineExpose({ ask });
             class="grid gap-4 pt-3"
             @submit.prevent="/^[0-9]{6}$/.test(code) && finish(code)"
         >
-            <label for="login-otp">{{
-                english
-                    ? "Enter the six-digit code within 60 seconds."
-                    : "请在 60 秒内输入 Google 验证器中的 6 位动态验证码。"
-            }}</label>
+            <label for="login-otp">{{ $t('access.timedCode') }}</label>
             <Input
                 id="login-otp"
                 v-model:value="code"
@@ -174,9 +234,13 @@ defineExpose({ ask });
                 autocomplete="one-time-code"
                 :maxlength="6"
             />
-            <Button html-type="submit" type="primary" :disabled="!/^\d{6}$/.test(code)">{{
-                english ? "Sign in" : "确认登录"
-            }}</Button>
+            <Button
+                html-type="submit"
+                type="primary"
+                :disabled="!/^\d{6}$/.test(code)"
+            >
+                {{ $t('access.signIn') }}
+            </Button>
         </form>
     </Modal>
 </template>
@@ -184,6 +248,7 @@ defineExpose({ ask });
 .challenge {
     min-height: 150px;
 }
+
 .challenge :deep(canvas) {
     display: block;
     width: 100%;
@@ -192,40 +257,47 @@ defineExpose({ ask });
     cursor: grab;
     border-radius: 8px;
 }
+
 .challenge :deep(canvas:active) {
     cursor: grabbing;
 }
+
 .challenge :deep(.prompt) {
     display: flex;
+    gap: 6px;
     align-items: center;
     justify-content: space-between;
-    gap: 6px;
     margin-bottom: 12px;
 }
+
 .challenge :deep(.actions) {
     display: flex;
-    align-items: center;
     gap: 12px;
+    align-items: center;
     margin-top: 12px;
 }
+
 .challenge :deep(.actions input) {
+    width: 120px;
     min-width: 0;
+    padding: 5px;
+    background: transparent;
     border: 1px solid #adb7ca;
     border-radius: 6px;
-    padding: 5px;
-    width: 120px;
-    background: transparent;
 }
+
 .challenge :deep(.actions button) {
     color: hsl(var(--primary));
     cursor: pointer;
 }
+
 .challenge :deep(.prompt img) {
     max-width: 42%;
     object-fit: contain;
 }
+
 .challenge :deep(.feedback) {
-    font-size: 13px;
     margin-top: 6px;
+    font-size: 13px;
 }
 </style>

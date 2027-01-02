@@ -4,8 +4,8 @@ namespace MultiAdminTests;
 
 use Chencongbao\LaravelVbenMultiAdmin\MultiAdminServiceProvider;
 use Chencongbao\LaravelVbenMultiAdmin\Panel\Registry;
-use Chencongbao\LaravelVbenMultiAdmin\Security\LoginCaptcha;
-use Chencongbao\LaravelVbenMultiAdmin\Security\LoginPolicy;
+use Chencongbao\LaravelVbenMultiAdmin\Services\Auth\LoginCaptcha;
+use Chencongbao\LaravelVbenMultiAdmin\Services\Settings\LoginPolicy;
 use Chencongbao\Tianai\Captcha;
 use Chencongbao\Tianai\CaptchaServiceProvider;
 use Illuminate\Http\Request;
@@ -83,6 +83,15 @@ final class LoginPolicyTest extends TestCase
         $scope = LoginPolicy::scope('admin').':login:'.$policy['version'].':';
         $key = 'tac:'.$scope.'challenge:'.$challenge['id'];
         $this->assertTrue(Cache::has($key));
+        $this->assertSame('login', Cache::get($key)['scene']);
+        $preview = LoginCaptcha::run($request, $admin, $policy, ['type' => 'ROTATE'], 'preview:1')['data'];
+        $previewKey = 'tac:'.LoginPolicy::scope('admin').':preview:1:'.$policy['version'].':challenge:'.$preview['id'];
+        $this->assertSame('preview', Cache::get($previewKey)['scene']);
+        foreach (['login', 'preview:2'] as $other) {
+            $this->assertSame(4001, LoginCaptcha::run($request, $admin, $policy, ['id' => $preview['id'], 'data' => []], $other)['code']);
+            $this->assertTrue(Cache::has($previewKey));
+        }
+        $this->postJson('/api/admin/captcha/gen', ['scene' => 'preview'])->assertStatus(422);
         $this->assertFalse(Cache::has('tac:challenge:'.$challenge['id']));
         foreach ([[['id' => 'shop'] + $admin, $policy, 'login'], [$admin, ['version' => 'new'] + $policy, 'login'], [$admin, $policy, 'preview:1']] as [$panel,$rules,$purpose]) {
             $this->assertSame(4001, LoginCaptcha::run($request, $panel, $rules, $body, $purpose)['code']);
@@ -112,6 +121,9 @@ final class LoginPolicyTest extends TestCase
     public function test_every_available_type_round_trips_and_issues_separate_challenges(): void
     {
         $path = '/api/admin/manage/security/';
+        // The setup double only opens the settings session. Exercise the real verifier below.
+        $this->app->forgetInstance(LoginCaptcha::class);
+        $this->assertSame(LoginCaptcha::class, get_class(app(LoginCaptcha::class)));
         $original = $this->getJson($path.'read')->assertOk()->json();
         $version = $original['version'];
         $auth = ['login' => 'cmsadmin', 'password' => 'test-super', 'reason' => 'Verify each challenge type'];
@@ -133,7 +145,16 @@ final class LoginPolicyTest extends TestCase
             }
             $this->postJson($path.'check', ['id' => $login['id'], 'data' => ['trackList' => []]])->assertOk()->assertJsonPath('code', 4001);
             $this->postJson('/api/admin/captcha/check', ['id' => $preview['id'], 'data' => ['trackList' => []]])->assertOk()->assertJsonPath('code', 4001);
-            $this->postJson('/api/admin/login', ['username' => 'cmsadmin', 'password' => 'test-super'])->assertStatus(428);
+            $credentials = ['username' => 'cmsadmin', 'password' => 'test-super'];
+            $this->postJson('/api/admin/login', $credentials)->assertStatus(428);
+            // Question identifiers must never be accepted as completed login proofs.
+            foreach ([$preview, $login] as $challenge) {
+                $this->postJson('/api/admin/login', $credentials + ['captcha_token' => $challenge['id']])->assertStatus(428);
+            }
+            $this->postJson($path.'check', ['id' => $preview['id'], 'data' => ['trackList' => []]])
+                ->assertOk()->assertJsonPath('code', 4001);
+            $this->postJson('/api/admin/captcha/check', ['id' => $login['id'], 'data' => ['trackList' => []]])
+                ->assertOk()->assertJsonPath('code', 4001);
         }
         $this->postJson($path.'edit', ['version' => $version] + $auth + $base)->assertOk();
         $restored = $this->getJson($path.'read')->assertOk()->json();

@@ -2,13 +2,7 @@
 
 namespace Chencongbao\LaravelVbenMultiAdmin\Models;
 
-use Illuminate\Database\Eloquent\Model;
+use Chencongbao\LaravelVbenMultiAdmin\Models\Management\Menu as ModuleClass;
 
-final class Menu extends Model
-{
-    protected $table = 'vma_menus';
-
-    public $timestamps = false;
-
-    public const AUDIT_FIELDS = ['label', 'active', 'position', 'order'];
-}
+/** @deprecated Use the module namespace. */
+class_alias(ModuleClass::class, __NAMESPACE__.'\\Menu');

@@ -1,115 +1,138 @@
-import { computed, ref } from "vue";
-import { $t } from "@vben/locales";
-import { english } from "./loginLocale";
-import { panel } from "./panel";
-import { activate, resetNavigation } from "./router";
-const otp = ref(""),
-    success = ref(""),
-    limited = ref(false);
-const username = ref(""),
-    password = ref(""),
-    error = ref(""),
-    pending = ref(false);
+import { computed, ref } from 'vue';
+
+import { $t } from '@vben/locales';
+
+import { activeLocale } from './languages';
+import { panel } from './panel';
+import { activate, resetNavigation } from './router';
+const limited = ref(false);
+const otp = ref('');
+const success = ref('');
+const error = ref('');
+const password = ref('');
+const pending = ref(false);
+const username = ref('');
 export type LogSource = { id: string };
 type Navigation = { id: string; label: string; position: number }[];
-type Labels = Record<string, { menu: Record<string, string>; permission: Record<string, string> }>;
+type Labels = Record<
+    string,
+    { menu: Record<string, string>; permission: Record<string, string> }
+>;
 const me = ref<{
-    super_admin?: boolean;
-    navigation?: Navigation;
+    account: string;
     labels?: Labels;
     log_sources?: LogSource[];
-    account: string;
-    panel: string;
     name: string;
-    welcome?: string | null;
+    navigation?: Navigation;
+    panel: string;
+    super_admin?: boolean;
+    welcome?: null | string;
 }>();
-const menus = ref<{ title: string; path: string }[]>([]);
+const menus = ref<{ path: string; title: string }[]>([]);
 const permissions = ref<string[]>([]);
 const modules = [
-    { id: "settings", label: "menu.settings" },
-    { id: "dictionary", label: "menu.dictionary" },
-    { id: "users", label: "menu.users" },
-    { id: "roles", label: "menu.roles" },
-    { id: "permissions", label: "menu.permissions" },
-    { id: "menus", label: "menu.menus" },
+    { id: 'settings', label: 'menu.settings' },
+    { id: 'dictionary', label: 'menu.dictionary' },
+    { id: 'users', label: 'menu.users' },
+    { id: 'roles', label: 'menu.roles' },
+    { id: 'permissions', label: 'menu.permissions' },
+    { id: 'menus', label: 'menu.menus' },
 ] as const;
 const modulesAllowed = computed(() =>
     modules.filter((m) =>
-        permissions.value.includes(me.value?.panel + ".manage." + m.id + ".read"),
+        permissions.value.includes(
+            me.value?.panel + '.manage.' + m.id + '.read',
+        ),
     ),
 );
 const securityTabs = [
-    { id: "devices", label: "menu.devices", grant: "devices" },
-    { id: "operation", label: "menu.operation", grant: "operation_logs" },
-    { id: "login", label: "menu.login", grant: "login_logs" },
+    { id: 'devices', label: 'menu.devices', grant: 'devices' },
+    { id: 'operation', label: 'menu.operation', grant: 'operation_logs' },
+    { id: 'login', label: 'menu.login', grant: 'login_logs' },
 ] as const;
 const allowedSecurity = computed(() =>
     securityTabs.filter(
         (t) =>
             !limited.value &&
-            (t.id === "devices"
-                ? permissions.value.includes(me.value?.panel + ".manage.devices.read")
-                : panel.id === "admin" &&
+            (t.id === 'devices'
+                ? permissions.value.includes(
+                      me.value?.panel + '.manage.devices.read',
+                  )
+                : panel.id === 'admin' &&
                   permissions.value.some(
-                      (k) => k.startsWith("admin.audit.") && k.endsWith("." + t.id),
+                      (k) =>
+                          k.startsWith('admin.audit.') &&
+                          k.endsWith('.' + t.id),
                   )),
     ),
 );
 function signedOut(msg: string) {
     clearSession();
     success.value = msg;
-    error.value = "";
+    error.value = '';
 }
-const sessionKey = "vma:session:" + panel.id + ":" + panel.path;
-export const locked = ref(false),
-    unlockOtp = ref(false);
-let returnPath = "";
-let nonce = "";
+const sessionKey = 'vma:session:' + panel.id + ':' + panel.path;
+export const locked = ref(false);
+export const unlockOtp = ref(false);
+let returnPath = '';
+let nonce = '';
 let epoch = 0;
 function clearSession() {
     epoch++;
     locked.value = false;
     unlockOtp.value = false;
-    returnPath = "";
+    returnPath = '';
     limited.value = false;
-    otp.value = "";
+    otp.value = '';
     me.value = undefined;
     resetNavigation();
 
-    nonce = "";
+    nonce = '';
     try {
         sessionStorage.removeItem(sessionKey);
     } catch {}
-    password.value = "";
-    username.value = "";
+    password.value = '';
+    username.value = '';
     permissions.value = [];
     menus.value = [];
 }
 async function refresh() {
     const now = epoch;
     try {
-        const a = await api<string[]>("permissions");
+        const a = await api<string[]>('permissions');
         if (now !== epoch) return;
-        const b = await api<{ title: string; path: string }[]>("menus");
+        const b = await api<{ path: string; title: string }[]>('menus');
         if (now === epoch) {
             const previous = JSON.stringify([
                 permissions.value,
                 menus.value,
                 me.value?.navigation,
                 me.value?.log_sources,
+                me.value?.super_admin,
             ]);
-            if (panel.id === "admin" && me.value) {
+            if (panel.id === 'admin' && me.value) {
                 const info = await api<{
-                    navigation?: Navigation;
                     labels?: Labels;
                     log_sources?: LogSource[];
-                }>("me");
+                    navigation?: Navigation;
+                    super_admin?: boolean;
+                }>('me');
                 if (now !== epoch || !me.value) return;
+                me.value.super_admin = info.super_admin;
                 me.value.navigation = info.navigation;
                 me.value.labels = info.labels;
                 me.value.log_sources = info.log_sources;
             }
-            if (previous === JSON.stringify([a, b, me.value?.navigation, me.value?.log_sources]))
+            if (
+                previous ===
+                JSON.stringify([
+                    a,
+                    b,
+                    me.value?.navigation,
+                    me.value?.log_sources,
+                    me.value?.super_admin,
+                ])
+            )
                 return;
             permissions.value = a;
             menus.value = b;
@@ -118,80 +141,97 @@ async function refresh() {
     } catch {
         if (now === epoch) {
             clearSession();
-            error.value = $t("business.signInAgain");
+            error.value = $t('business.signInAgain');
         }
     }
 }
-async function api<T>(endpoint: string, body?: object): Promise<T> {
+async function api<T>(
+    endpoint: string,
+    body?: object,
+    signal?: AbortSignal,
+): Promise<T> {
     const now = epoch;
-    const res = await fetch(panel.api_prefix + "/" + endpoint, {
-        method: body ? "POST" : "GET",
-        credentials: "same-origin",
-        redirect: "error",
+    const res = await fetch(panel.api_prefix + '/' + endpoint, {
+        signal,
+        method: body ? 'POST' : 'GET',
+        credentials: 'same-origin',
+        redirect: 'error',
         headers: {
-            Accept: "application/json",
-            "Accept-Language": english.value ? "en-US" : "zh-CN",
-            "Content-Type": "application/json",
-            "X-VMA-Session": nonce || "start",
+            Accept: 'application/json',
+            'Accept-Language': activeLocale.value,
+            'Content-Type': 'application/json',
+            'X-VMA-Session': nonce || 'start',
         },
         body: body ? JSON.stringify(body) : undefined,
     }).catch(() => {
-        throw Error($t("business.networkError"));
+        throw new Error($t('business.networkError'));
     });
-    if (now !== epoch) throw new Error($t("business.sessionChanged"));
+    if (now !== epoch) throw new Error($t('business.sessionChanged'));
     if (!res.ok) {
-        const denied =
-            endpoint === "security/unlock"
-                ? unlockOtp.value
-                    ? "invalidCredentials"
-                    : "invalidPassword"
-                : endpoint.startsWith("security/")
-                  ? "verificationFailed"
-                  : "forbidden";
+        let denied = endpoint.startsWith('security/')
+            ? 'verificationFailed'
+            : 'forbidden';
+        if (endpoint === 'security/unlock') {
+            denied = unlockOtp.value ? 'invalidCredentials' : 'invalidPassword';
+        }
         const errors: Record<number, string> = {
-            401: "retryLogin",
+            401: 'retryLogin',
             403: denied,
-            409: "conflict",
-            422: "invalidInput",
-            428: "expired",
-            429: "limited",
-            502: "delivery",
+            409: 'conflict',
+            422: 'invalidInput',
+            428: 'expired',
+            429: 'limited',
+            502: 'delivery',
         };
-        const msg = $t("business." + (errors[res.status] ?? "unavailable"));
+        let msg = $t('business.' + (errors[res.status] ?? 'unavailable'));
+        if (endpoint === 'blacklist/block' && [409, 422].includes(res.status)) {
+            const detail = await res.json().catch(() => null);
+            if (now !== epoch) throw new Error($t('business.sessionChanged'));
+            if (
+                ['already_blocked', 'self_block'].includes(detail?.code) &&
+                typeof detail.message === 'string'
+            )
+                msg = detail.message;
+        }
         if (res.status === 423 && !locked.value) {
             location.reload();
-            throw Error($t("business.locked"));
+            throw new Error($t('business.locked'));
         }
-        if (res.status === 401 && endpoint !== "login" && nonce) {
-            const expired = $t("business.sessionExpired");
+        if (res.status === 401 && endpoint !== 'login' && nonce) {
+            const expired = $t('business.sessionExpired');
             clearSession();
             error.value = expired;
             throw new Error(expired);
         }
-        if (res.status === 403 && (endpoint.startsWith("manage/") || endpoint.startsWith("logs/")))
+        if (
+            res.status === 403 &&
+            (endpoint.startsWith('manage/') ||
+                endpoint.startsWith('logs/') ||
+                endpoint.startsWith('business/'))
+        )
             void refresh();
         throw Object.assign(new Error(msg), { status: res.status });
     }
     const data = await res.json();
-    if (now !== epoch) throw new Error($t("business.sessionChanged"));
+    if (now !== epoch) throw new Error($t('business.sessionChanged'));
     return data;
 }
 async function loadSession(target?: string) {
     const info = await api<{
-        navigation?: Navigation;
-        labels?: Labels;
-        log_sources?: LogSource[];
-        locked?: boolean;
-        otp_required?: boolean;
-        username: string;
-        name: string;
         account: string;
-        panel: string;
         enrollment_required: boolean;
+        labels?: Labels;
+        locked?: boolean;
+        log_sources?: LogSource[];
+        name: string;
+        navigation?: Navigation;
+        otp_required?: boolean;
+        panel: string;
         path: string;
-    }>("me");
+        username: string;
+    }>('me');
     if (info.panel !== panel.id || info.path !== panel.path)
-        throw new Error($t("business.wrongEntry"));
+        throw new Error($t('business.wrongEntry'));
     username.value = info.username;
     if (info.locked) {
         returnPath = target || location.pathname;
@@ -202,21 +242,21 @@ async function loadSession(target?: string) {
     limited.value = info.enrollment_required;
     if (limited.value) menus.value = [];
     else {
-        menus.value = await api("menus");
-        permissions.value = await api("permissions");
+        menus.value = await api('menus');
+        permissions.value = await api('permissions');
     }
     me.value = info;
     await activate(false, target);
 }
 export async function lockScreen() {
-    const result = await api<{ otp_required: boolean }>("security/lock", {});
+    const result = await api<{ otp_required: boolean }>('security/lock', {});
     returnPath = location.pathname;
     unlockOtp.value = result.otp_required;
     locked.value = true;
-    error.value = "";
+    error.value = '';
 }
 export async function unlockScreen(pass: string, code: string) {
-    await api("security/unlock", {
+    await api('security/unlock', {
         login: username.value,
         password: pass,
         ...(unlockOtp.value ? { otp: code } : {}),
@@ -230,26 +270,29 @@ export async function unlockScreen(pass: string, code: string) {
 }
 export async function restoreSession() {
     try {
-        nonce = sessionStorage.getItem(sessionKey) || "";
+        nonce = sessionStorage.getItem(sessionKey) || '';
     } catch {
         return;
     }
     if (!nonce) return;
     try {
         await loadSession(location.pathname);
-    } catch (e) {
+    } catch (error_) {
         clearSession();
-        error.value = e instanceof Error ? e.message : $t("business.signInAgain");
+        error.value =
+            error_ instanceof Error
+                ? error_.message
+                : $t('business.signInAgain');
     }
 }
-async function login(proof = "", askOtp?: () => Promise<string>) {
-    success.value = "";
+async function login(proof = '', askOtp?: () => Promise<string>) {
+    success.value = '';
     if (pending.value) return;
     pending.value = true;
-    error.value = "";
+    error.value = '';
     try {
         const attempt = (captcha_token: string, code: string) =>
-            api<{ session_key?: string; otp_challenge?: string }>("login", {
+            api<{ otp_challenge?: string; session_key?: string }>('login', {
                 username: username.value,
                 password: password.value,
                 ...(captcha_token ? { captcha_token } : {}),
@@ -261,27 +304,30 @@ async function login(proof = "", askOtp?: () => Promise<string>) {
             if (!code) return false;
             result = await attempt(result.otp_challenge, code);
         }
-        if (!result.session_key) throw Error($t("business.signInAgain"));
+        if (!result.session_key) throw new Error($t('business.signInAgain'));
         nonce = result.session_key;
         sessionStorage.setItem(sessionKey, nonce);
         await loadSession();
         return true;
-    } catch (e) {
-        if (nonce) await api("logout", {}).catch(() => {});
+    } catch (error_) {
+        if (nonce) await api('logout', {}).catch(() => {});
         clearSession();
-        error.value = e instanceof Error ? e.message : $t("business.signInFailed");
+        error.value =
+            error_ instanceof Error
+                ? error_.message
+                : $t('business.signInFailed');
     } finally {
         pending.value = false;
-        password.value = "";
-        otp.value = "";
+        password.value = '';
+        otp.value = '';
     }
 }
 async function logout() {
     pending.value = true;
     try {
-        await api("logout", {});
+        await api('logout', {});
     } catch {
-        error.value = $t("business.signOutFailed");
+        error.value = $t('business.signOutFailed');
         return;
     } finally {
         pending.value = false;
@@ -289,21 +335,21 @@ async function logout() {
     clearSession();
 }
 export {
-    api,
-    me,
-    limited,
-    menus,
-    permissions,
-    modulesAllowed,
     allowedSecurity,
-    refresh,
-    username,
-    password,
-    otp,
+    api,
+    error,
+    limited,
     login,
     logout,
+    me,
+    menus,
+    modulesAllowed,
+    otp,
+    password,
     pending,
-    error,
-    success,
+    permissions,
+    refresh,
     signedOut,
+    success,
+    username,
 };

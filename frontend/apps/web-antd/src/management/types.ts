@@ -1,0 +1,35 @@
+export type Resource = 'menus' | 'permissions' | 'roles' | 'users';
+export type Verb = 'assign' | 'create' | 'edit' | 'grant' | 'logs' | 'menus';
+export type Item = {
+    active: boolean;
+    code?: string;
+    editable: boolean;
+    email?: string;
+    group?: string;
+    id: number | string;
+    ip_count?: number;
+    ip_only?: boolean;
+    label: string;
+    login_white_ip?: string[];
+    menus?: string[];
+    pending?: string;
+    permission?: string;
+    permissions?: string[];
+    position?: number;
+    role_names?: string[];
+    roles?: number[];
+    super_admin?: boolean;
+    username?: string;
+};
+export type List = {
+    can_export: boolean;
+    choices?: { group?: string; label: string; value: number | string }[];
+    items: Item[];
+    labels?: Record<string, Record<string, Record<string, string>>>;
+    logChoices?: { label: string; value: string }[];
+    menuChoices?: { group?: string; label: string; value: string }[];
+    panels?: { label: string; value: string }[];
+    target_panel?: string;
+    total: number;
+    version: string;
+};

@@ -1,4 +1,6 @@
 {
+    "panelCenter": "多后台管理",
+    "blacklist": "登录黑名单",
     "dashboard": "系统首页",
     "home": "个人首页",
     "profile": "个人中心",

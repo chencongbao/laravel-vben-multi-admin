@@ -1,25 +1,28 @@
 /* A size scope only styles controls inside an explicit list control row. */
-[data-list-size="small"] {
+[data-list-size='small'] {
     --list-height: 32px;
     --list-radius: 4px;
     --list-padding: 12px;
     --list-icon: 15px;
     --list-gap: 8px;
 }
-[data-list-size="default"] {
+
+[data-list-size='default'] {
     --list-height: 38px;
     --list-radius: 6px;
     --list-padding: 18px;
     --list-icon: 16px;
     --list-gap: 12px;
 }
-[data-list-size="large"] {
+
+[data-list-size='large'] {
     --list-height: 44px;
     --list-radius: 8px;
     --list-padding: 22px;
     --list-icon: 18px;
     --list-gap: 14px;
 }
+
 .list-controls
     :is(
         button:not(.ant-switch),
@@ -27,31 +30,45 @@
         .ant-select-single,
         input.ant-input:not(.ant-input-affix-wrapper input)
     ),
-.list-controls .ant-select-single:not(.ant-select-customize-input) .ant-select-selector {
+.list-controls
+    .ant-select-single:not(.ant-select-customize-input)
+    .ant-select-selector {
     height: var(--list-height);
     border-radius: var(--list-radius);
 }
+
 .list-controls button:not(.ant-switch) {
-    padding-inline: var(--list-padding);
     display: inline-flex;
+    gap: 6px;
     align-items: center;
     justify-content: center;
-    gap: 6px;
+    padding-inline: var(--list-padding);
 }
+
 .list-controls
     .ant-select-single
     .ant-select-selector
     :is(.ant-select-selection-item, .ant-select-selection-placeholder),
-.list-controls .ant-select-single .ant-select-selector .ant-select-selection-search-input {
-    line-height: calc(var(--list-height) - 2px);
+.list-controls
+    .ant-select-single
+    .ant-select-selector
+    .ant-select-selection-search-input {
     height: calc(var(--list-height) - 2px);
+    line-height: calc(var(--list-height) - 2px);
 }
+
 .list-controls button:not(.ant-switch) svg,
 .list-controls .switcher svg {
     width: var(--list-icon);
     height: var(--list-icon);
 }
+
 .list-grid .vxe-body--column .ant-btn {
     height: var(--list-height);
     border-radius: var(--list-radius);
+}
+
+/* The button's flex gap already separates its icon and label. */
+.list-controls button:not(.ant-switch) > svg + span {
+    margin-inline-start: 0;
 }

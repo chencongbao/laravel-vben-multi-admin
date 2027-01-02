@@ -2,30 +2,7 @@
 
 namespace Chencongbao\LaravelVbenMultiAdmin\Frontend;
 
-use Chencongbao\LaravelVbenMultiAdmin\Panel\Registry;
-use Illuminate\Http\Request;
-use Illuminate\Http\Response;
-use Throwable;
+use Chencongbao\LaravelVbenMultiAdmin\Http\Controllers\FrontendController;
 
-final class Entry
-{
-    public function __invoke(Request $request, Registry $registry): Response
-    {
-        $panel = $registry->get($request->route('panelId'));
-        try {
-            [$version,$html] = (new Releases($panel))->entry();
-        } catch (Throwable) {
-            return response('Frontend release unavailable', 503, ['Cache-Control' => 'no-store']);
-        }
-        $public = array_intersect_key($panel, array_flip(['id', 'name', 'path', 'api_prefix', 'color', 'brand', 'logo', 'login_captcha']));
-        $value = htmlspecialchars(json_encode($public, JSON_THROW_ON_ERROR), ENT_QUOTES, 'UTF-8');
-        $html = str_replace('<head>', '<head><meta name="panel" content="'.$value.'">', $html);
-
-        return response($html, 200, [
-            'Content-Type' => 'text/html; charset=UTF-8', 'Cache-Control' => 'no-store',
-            'X-Multi-Admin-Version' => $version,
-            'Content-Security-Policy' => "default-src 'self'; script-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'",
-            'Referrer-Policy' => 'no-referrer', 'X-Content-Type-Options' => 'nosniff',
-        ]);
-    }
-}
+// 兼容升级前的 Laravel 路由缓存。
+class_alias(FrontendController::class, __NAMESPACE__.'\\Entry');

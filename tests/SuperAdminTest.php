@@ -2,13 +2,16 @@
 
 namespace MultiAdminTests;
 
-use Chencongbao\LaravelVbenMultiAdmin\Management\Catalog;
-use Chencongbao\LaravelVbenMultiAdmin\Management\PanelStore;
+use Chencongbao\LaravelVbenMultiAdmin\Frontend\Releases;
 use Chencongbao\LaravelVbenMultiAdmin\MultiAdminServiceProvider;
 use Chencongbao\LaravelVbenMultiAdmin\Panel\Registry;
-use Chencongbao\LaravelVbenMultiAdmin\Security\LoginCaptcha;
+use Chencongbao\LaravelVbenMultiAdmin\Services\Auth\LoginCaptcha;
+use Chencongbao\LaravelVbenMultiAdmin\Services\Logs\ActivityLogService;
+use Chencongbao\LaravelVbenMultiAdmin\Services\Management\Catalog;
+use Chencongbao\LaravelVbenMultiAdmin\Services\Management\PanelStore;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
 use Laravel\Sanctum\SanctumServiceProvider;
 use MultiAdminExample\Directory;
@@ -46,6 +49,223 @@ final class SuperAdminTest extends TestCase
         (new \ReflectionProperty($registry, 'items'))->setValue($registry, $panels);
         Directory::seed(rootHash: password_hash('test-super', PASSWORD_DEFAULT));
         config(['app.key' => 'base64:'.base64_encode(random_bytes(32))]);
+    }
+
+    public function test_release_center_requires_root_reauthentication_and_current_snapshot(): void
+    {
+        $dir = sys_get_temp_dir().'/release-'.bin2hex(random_bytes(8));
+        $this->app->useStoragePath($dir.'/storage');
+        $this->app->usePublicPath($dir.'/public');
+        try {
+            $api = '/api/admin/manage/panels/';
+            $this->getJson($api.'read')->assertUnauthorized();
+            DB::table('preview_accounts')->where('id', 2)->update(['password' => password_hash('test-second', PASSWORD_DEFAULT)]);
+            $normal = $this->postJson('/api/admin/login', ['username' => 'admin', 'password' => 'test-second'])->assertOk()->json('token');
+            $root = $this->postJson('/api/admin/login', ['username' => 'cmsadmin', 'password' => 'test-super'])->assertOk()->json('token');
+            $this->withToken($normal)->getJson($api.'read')->assertForbidden();
+            $this->postJson($api.'publish', [])->assertForbidden();
+            $this->withToken($root);
+            $release = new Releases(['id' => 'admin']);
+            $first = $release->run('install');
+            $next = '20300101010101-0123456789';
+            $base = storage_path('multi-admin/admin');
+            mkdir("$base/$next/dist", 0700, true);
+            file_put_contents("$base/$next/dist/index.html", 'test');
+            file_put_contents("$base/$next/dist/main.js", 'test');
+            file_put_contents("$base/$next/manifest.json", json_encode(['panel' => 'admin', 'version' => $next, 'html' => hash('sha256', 'test'), 'files' => ['main.js' => hash('sha256', 'test')]]));
+            $state = $release->state();
+            $state['latest'] = $next;
+            file_put_contents("$base/state.json", json_encode($state));
+            $revision = $this->getJson($api.'read')->assertOk()->assertJsonPath('items.0.current', $first)->assertJsonPath('items.0.menus', 9)->assertJsonMissingPath('items.0.security_subject')->json('items.0.revision');
+            $data = ['target' => 'admin', 'version' => $next, 'revision' => $revision, 'login' => 'cmsadmin', 'password' => 'test-super'];
+            $this->postJson($api.'publish', ['target' => 'other'] + $data)->assertForbidden();
+            $this->postJson($api.'publish', ['version' => '../invalid'] + $data)->assertUnprocessable();
+            $this->postJson($api.'publish', ['password' => 'incorrect'] + $data)->assertForbidden();
+            $this->postJson($api.'rollback', $data)->assertConflict();
+            $this->postJson($api.'publish', $data)->assertOk();
+            $this->assertSame($next, $release->state()['current']);
+            $this->postJson($api.'rollback', ['version' => $first] + $data)->assertConflict();
+            $revision = $this->getJson($api.'read')->assertOk()->json('items.0.revision');
+            $this->postJson($api.'rollback', ['revision' => $revision, 'version' => $first] + $data)->assertOk();
+            $this->assertSame($first, $release->state()['current']);
+            $this->assertDatabaseHas('vma_events', ['endpoint' => 'manage/panels/rollback/result', 'status' => 200]);
+        } finally {
+            File::deleteDirectory($dir);
+        }
+    }
+
+    public function test_audit_profile_only_restricts_authorized_source(): void
+    {
+        $registry = app(Registry::class);
+        $panels = $registry->all();
+        $panels['admin']['security']['audit'] = ['full_ip' => false, 'login_export' => false, 'operation_export' => true];
+        (new \ReflectionProperty($registry, 'items'))->setValue($registry, $panels);
+        $token = $this->postJson('/api/admin/login', ['username' => 'cmsadmin', 'password' => 'test-super'])->assertOk()->json('token');
+        $this->withToken($token);
+        $trace = $this->getJson('/api/admin/logs/login')->assertOk()->assertJsonPath('can_export', false)->json('items.0.trace');
+        $this->getJson('/api/admin/logs/login?export_ids='.$trace)->assertForbidden();
+        $this->getJson('/api/admin/logs/login?full_ip=1')->assertForbidden();
+        $this->getJson('/api/admin/logs/operation')->assertOk()->assertJsonPath('can_export', true);
+        $this->postJson('/api/admin/blacklist/block', ['ip' => '192.0.2.74', 'panels' => ['admin'], 'reason' => 'review'])->assertOk();
+        $this->getJson('/api/admin/blacklist/read')->assertOk()->assertJsonPath('items.0.ip', '192.0.2.*');
+    }
+
+    public function test_login_ip_status_is_scoped_batched_and_permission_checked(): void
+    {
+        $login = '/api/admin/login';
+        $logs = '/api/admin/logs/login';
+        $root = $this->postJson($login, ['username' => 'cmsadmin', 'password' => 'test-super'])->assertOk()->json('token');
+        DB::table('preview_accounts')->where('id', 2)->update(['password' => password_hash('test-second', PASSWORD_DEFAULT)]);
+        $normal = $this->postJson($login, ['username' => 'admin', 'password' => 'test-second'])->assertOk()->json('token');
+        $role = DB::table('vma_user_roles')->where('account', '2')->value('role_id');
+        $grant = fn ($key) => DB::table('vma_role_permissions')->insert(['role_id' => $role, 'permission' => 'admin.'.$key]);
+        $grant('audit.admin.login');
+        foreach ([1, 2, 3, 4, 5, 6, 7, 7] as $n) {
+            $this->withServerVariables(['REMOTE_ADDR' => "192.0.2.$n"])->postJson($login, ['username' => 'admin', 'password' => 'bad'])->assertUnauthorized();
+        }
+        $this->withServerVariables(['REMOTE_ADDR' => '127.0.0.1']);
+        $insert = fn ($n, $values = []) => DB::table('vma_login_blacklists')->insert($values + [
+            'panel_id' => 'admin', 'ip' => "192.0.2.$n", 'type' => 'manual', 'blocked_at' => now('UTC')->subHour(), 'reason' => 'manual test',
+        ]);
+        $insert(1, ['panel_id' => 'merchant']);
+        $insert(2, ['expires_at' => now('UTC')->subMinute()]);
+        $insert(3, ['released_at' => now('UTC')]);
+        $insert(4, ['type' => 'auto', 'reason' => 'login_failure_limit', 'expires_at' => now('UTC')->addHour()]);
+        $insert(5, ['panel_id' => '*', 'reason' => 'private']);
+        $insert(6);
+        $insert(6, ['type' => 'auto']);
+        $insert(7);
+        $this->withToken($normal)->getJson($logs)->assertOk()->assertJsonMissingPath('items.0.ip_block')->assertJsonMissingPath('items.0.can_block');
+        $grant('manage.blacklist.read');
+        $masked = $this->getJson($logs)->assertOk()->json('items');
+        $this->assertSame('192.0.2.*', $masked[0]['ip']);
+        $this->assertSame(['type' => 'manual'], $masked[3]['ip_block']);
+        $this->assertFalse($masked[7]['can_block']);
+        $grant('manage.blacklist.block');
+        $this->getJson($logs)->assertJsonPath('items.7.can_block', true);
+        DB::enableQueryLog();
+        $items = collect($this->withToken($root)->getJson($logs.'?full_ip=1')->assertOk()->json('items'));
+        $this->assertCount(1, array_filter(DB::getQueryLog(), fn ($q) => str_contains($q['query'], 'vma_login_blacklists')));
+        DB::disableQueryLog();
+        $this->assertSame('manual', $items[0]['ip_block']['type']);
+        $this->assertSame($items[0]['ip_block'], $items[1]['ip_block']);
+        $byIp = $items->keyBy('ip');
+        $this->assertFalse($byIp['127.0.0.1']['can_block']);
+        foreach ([1, 2, 3] as $n) {
+            $this->assertTrue($byIp["192.0.2.$n"]['can_block']);
+        }
+        $this->assertSame('auto', $byIp['192.0.2.4']['ip_block']['type']);
+        $this->assertNotNull($byIp['192.0.2.4']['ip_block']['expires_at']);
+        $this->assertSame('private', $byIp['192.0.2.5']['ip_block']['reason']);
+        $this->assertSame('manual', $byIp['192.0.2.6']['ip_block']['type']);
+        $this->assertFalse($byIp['192.0.2.6']['can_block']);
+    }
+
+    public function test_blacklist_scope_and_atomic_release(): void
+    {
+        $login = '/api/admin/login';
+        $url = '/api/admin/blacklist/';
+        $root = $this->postJson($login, ['username' => 'cmsadmin', 'password' => 'test-super'])->assertOk()->json('token');
+        DB::table('preview_accounts')->where('id', 2)->update(['password' => password_hash('test-second', PASSWORD_DEFAULT)]);
+        $normal = $this->postJson($login, ['username' => 'admin', 'password' => 'test-second'])->assertOk()->json('token');
+        $role = DB::table('vma_user_roles')->where('account', '2')->value('role_id');
+        $this->withToken($normal)->getJson($url.'read')->assertForbidden();
+        foreach (['audit.admin.login', 'manage.blacklist.read', 'manage.blacklist.block', 'manage.blacklist.batch', 'manage.blacklist.release'] as $key) {
+            DB::table('vma_role_permissions')->insert(['role_id' => $role, 'permission' => 'admin.'.$key]);
+        }
+        $ip = '192.0.2.41';
+        $payload = ['panels' => ['admin'], 'ip' => $ip, 'reason' => 'review'];
+        $this->postJson($url.'block', $payload)->assertForbidden();
+        $this->getJson('/api/admin/logs/login?full_ip=1')->assertForbidden();
+        $this->postJson($url.'block', ['log_id' => 1, 'source' => 'admin', 'panels' => ['admin'], 'reason' => 'test'])->assertForbidden();
+        $this->withToken($root)->postJson($url.'block', ['ip' => '127.0.0.1'] + $payload, ['Accept-Language' => 'zh-CN'])
+            ->assertStatus(422)->assertJsonPath('code', 'self_block')->assertJsonPath('message', '不能拉黑当前登录 IP');
+        $this->postJson($url.'block', ['log_id' => 1, 'source' => 'admin', 'panels' => ['admin'], 'reason' => 'review'], ['Accept-Language' => 'en-US'])
+            ->assertStatus(422)->assertJsonPath('message', 'You cannot block your current IP address.');
+        $this->assertDatabaseCount('vma_login_blacklists', 0);
+        $this->postJson($url.'block', ['panels' => ['unknown']] + $payload)->assertForbidden();
+        $this->postJson($url.'block', $payload)->assertOk();
+        $this->postJson($url.'block', $payload, ['Accept-Language' => 'zh-CN'])->assertStatus(409)->assertJsonPath('code', 'already_blocked')->assertJsonPath('message', '该 IP 已在黑名单中');
+        $this->postJson($url.'block', ['ip' => '2001:db8::5', 'panels' => ['*']] + $payload)->assertOk();
+        $this->withToken($normal)->getJson($url.'read')->assertOk()->assertJsonPath('total', 1)->assertJsonPath('items.0.ip', '192.0.2.*');
+        $batch = ['ids' => [1, 2], 'reason' => 'test'];
+        $this->postJson($url.'batch', $batch)->assertForbidden();
+        $this->assertDatabaseHas('vma_login_blacklists', ['id' => 1, 'released_at' => null]);
+        $this->withServerVariables(['REMOTE_ADDR' => $ip])->postJson($login, ['username' => 'admin', 'password' => 'test-second'])->assertForbidden();
+        $this->withServerVariables(['REMOTE_ADDR' => '127.0.0.1'])->withToken($root)->postJson($url.'batch', $batch)->assertOk();
+        $this->getJson($url.'read?state=released')->assertJsonPath('total', 2);
+        $this->assertDatabaseHas('vma_events', ['reason' => 'ip_blocked']);
+        $this->assertSame(2, DB::table('vma_events')->where('endpoint', 'blacklist/released')->count());
+    }
+
+    public function test_login_protection_has_independent_per_panel_grants(): void
+    {
+        $base = '/api/admin/';
+        $root = $this->postJson($base.'login', ['username' => 'cmsadmin', 'password' => 'test-super'])->assertOk()->json('token');
+        DB::table('preview_accounts')->where('id', 2)->update(['password' => password_hash('test-second', PASSWORD_DEFAULT)]);
+        $token = $this->postJson($base.'login', ['username' => 'admin', 'password' => 'test-second'])->assertOk()->json('token');
+        $role = DB::table('vma_user_roles')->where('account', '2')->value('role_id');
+        $grant = fn ($key) => DB::table('vma_role_permissions')->insertOrIgnore(['role_id' => $role, 'permission' => 'admin.'.$key]);
+        $read = $base.'manage/protection/read';
+        $edit = $base.'manage/protection/edit';
+        $data = ['panel_id' => 'admin', 'enabled' => true, 'threshold' => 3, 'minutes' => 10, 'durations' => [30, 360, 1440], 'revision' => 0, 'reason' => 'test'];
+        $this->withToken($root)->getJson($base.'blacklist/read')->assertOk()->assertJsonMissingPath('policies');
+        $this->postJson($base.'blacklist/policy', $data)->assertNotFound();
+        $grant('manage.blacklist.policy');
+        $grant('manage.settings.read');
+        $this->withToken($token)->getJson($read)->assertForbidden();
+        $this->postJson($edit, $data)->assertForbidden();
+        $grant('manage.protection.admin.read');
+        $this->assertSame(['admin'], array_keys($this->getJson($read)->assertOk()->json('policies')));
+        $this->postJson($edit, $data)->assertForbidden();
+        $grant('manage.protection.admin.edit');
+        $this->postJson($edit, ['panel_id' => 'merchant'] + $data)->assertForbidden();
+        $this->postJson($edit, ['panel_id' => '*'] + $data)->assertForbidden();
+        $this->postJson($edit, $data)->assertOk()->assertJsonPath('revision', 1);
+        $this->postJson($edit, $data)->assertStatus(409);
+        $this->getJson($base.'blacklist/read')->assertForbidden();
+        $this->assertDatabaseHas('vma_events', ['endpoint' => 'manage/protection/edit', 'status' => 200, 'permission' => 'admin.manage.protection.admin.edit']);
+    }
+
+    public function test_automatic_login_blocks_expire(): void
+    {
+        $login = '/api/admin/login';
+        $root = $this->postJson($login, ['username' => 'cmsadmin', 'password' => 'test-super'])->assertOk()->json('token');
+        $this->withToken($root)->postJson('/api/admin/manage/protection/edit', ['panel_id' => 'admin', 'enabled' => true, 'threshold' => 2, 'minutes' => 10, 'durations' => [30, 360, 1440], 'revision' => 0, 'reason' => 'test'])->assertOk();
+        $this->withServerVariables(['REMOTE_ADDR' => '192.0.2.55']);
+        for ($i = 0; $i < 2; $i++) {
+            $this->postJson($login, ['username' => 'admin', 'password' => 'incorrect'])->assertUnauthorized();
+        }
+        $this->assertDatabaseHas('vma_login_blacklists', ['type' => 'auto', 'ip' => '192.0.2.55']);
+        $this->postJson($login, ['username' => 'admin', 'password' => 'incorrect'])->assertForbidden();
+        $this->travel(31)->minutes();
+        $this->postJson($login, ['username' => 'admin', 'password' => 'incorrect'])->assertUnauthorized();
+    }
+
+    public function test_role_batch_is_scoped_atomic_and_audited(): void
+    {
+        $root = $this->postJson('/api/admin/login', ['username' => 'cmsadmin', 'password' => 'test-super'])->assertOk()->json('token');
+        $this->withToken($root);
+        $url = '/api/admin/manage/roles/';
+        $ids = [];
+        foreach (['one', 'two', 'foreign'] as $code) {
+            $ids[] = DB::table('vma_roles')->insertGetId([
+                'panel' => $code === 'foreign' ? 'merchant' : 'admin', 'subject' => 'preview-admin',
+                'code' => $code, 'label' => $code, 'managed' => true, 'active' => true,
+            ]);
+        }
+        $data = ['version' => $this->getJson($url.'read')->assertOk()->json('version'), 'active' => false, 'reason' => 'review'];
+        $this->postJson($url.'batch', ['ids' => $ids] + $data)->assertForbidden();
+        $valid = ['ids' => array_slice($ids, 0, 2)] + $data;
+        DB::statement("CREATE TRIGGER fail_second BEFORE UPDATE ON vma_roles WHEN OLD.code = 'two' BEGIN SELECT RAISE(ABORT, 'test'); END");
+        $this->assertTrue($this->postJson($url.'batch', $valid)->isServerError());
+        $this->assertEquals(3, DB::table('vma_roles')->whereIn('id', $ids)->where('active', true)->count());
+        DB::statement('DROP TRIGGER fail_second');
+        $this->postJson($url.'batch', $valid)->assertOk();
+        $this->assertEquals(1, DB::table('vma_roles')->whereIn('id', $ids)->where('active', true)->count());
+        $events = DB::table('vma_events')->pluck('details')->filter(fn ($d) => str_contains($d, 'batch_disable'));
+        $this->assertCount(2, $events);
+        $this->assertCount(1, $events->filter(fn ($d) => str_contains($d, 'parent_trace')));
     }
 
     public function test_login_puzzle_then_optional_second_factor(): void
@@ -91,6 +311,26 @@ final class SuperAdminTest extends TestCase
         $this->assertStringNotContainsString($start['captcha_token'], $events);
     }
 
+    public function test_module_switches_apply_to_root_without_disabling_audit_or_authentication(): void
+    {
+        $token = $this->postJson('/api/admin/login', ['username' => 'cmsadmin', 'password' => 'test-super'])->assertOk()->json('token');
+        $registry = app(Registry::class);
+        $panels = $registry->all();
+        $panels['admin']['modules'] = array_fill_keys(array_keys($panels['admin']['modules']), false);
+        (new \ReflectionProperty($registry, 'items'))->setValue($registry, $panels);
+        $this->withToken($token);
+        $this->getJson('/api/admin/me')->assertOk()->assertJsonPath('super_admin', true)->assertJsonCount(0, 'log_sources');
+        foreach (['manage/users/read', 'manage/settings/read', 'manage/brand/read', 'manage/protection/read', 'devices', 'profile/devices', 'blacklist/read', 'logs/login', 'logs/operation'] as $path) {
+            $this->getJson('/api/admin/'.$path)->assertNotFound();
+        }
+        $this->postJson('/api/admin/security/start')->assertNotFound();
+        $permissions = $this->getJson('/api/admin/permissions')->assertOk()->json();
+        $this->assertNotContains('admin.manage.users.read', $permissions);
+        $this->assertNotContains('admin.audit.admin.login', $permissions);
+        $this->assertDatabaseHas('vma_events', ['panel' => 'admin', 'endpoint' => 'me', 'status' => 200]);
+        $this->postJson('/api/admin/logout')->assertOk();
+    }
+
     public function test_root_is_independent_of_roles_and_normal_users_are_not(): void
     {
         $this->assertDatabaseMissing('vma_user_roles', ['account' => '1']);
@@ -121,6 +361,17 @@ final class SuperAdminTest extends TestCase
         $this->postJson($login, ['username' => 'admin', 'password' => 'incorrect'])->assertUnauthorized();
         $url = '/api/admin/logs/';
         $role = DB::table('vma_user_roles')->where('account', '2')->value('role_id');
+        // Legacy read grants do not identify a log source and cannot authorize one.
+        foreach (['login_logs', 'operation_logs'] as $resource) {
+            DB::table('vma_role_permissions')->insert([
+                'role_id' => $role,
+                'permission' => 'admin.manage.'.$resource.'.read',
+            ]);
+        }
+        $this->withToken($normal)->getJson($url.'operation?source=admin')->assertForbidden();
+        $this->getJson($url.'login?source=admin')->assertForbidden();
+        $this->getJson('/api/admin/blacklist/read')->assertForbidden();
+        $this->getJson('/api/admin/manage/protection/read')->assertForbidden();
         $this->withToken($normal)->getJson($url.'login')->assertForbidden();
         $this->getJson('/api/admin/me')->assertJsonCount(0, 'log_sources')
             ->assertJsonMissingPath('labels.zh-CN.menu.panel_audit_admin');
@@ -306,38 +557,50 @@ final class SuperAdminTest extends TestCase
     public function test_root_visibility_applies_before_totals_trace_export_and_object_history(): void
     {
         $login = '/api/admin/login';
-        $root = $this->postJson($login, ['username'=>'cmsadmin','password'=>'test-super'])->assertOk()->json('token');
-        $role = DB::table('vma_user_roles')->where('account','2')->value('role_id');
-        foreach (['login','operation'] as $type) {
-            DB::table('vma_role_permissions')->insertOrIgnore(['role_id'=>$role,'permission'=>'admin.audit.admin.'.$type]);
+        $root = $this->postJson($login, ['username' => 'cmsadmin', 'password' => 'test-super'])->assertOk()->json('token');
+        $role = DB::table('vma_user_roles')->where('account', '2')->value('role_id');
+        foreach (['login', 'operation'] as $type) {
+            DB::table('vma_role_permissions')->insertOrIgnore(['role_id' => $role, 'permission' => 'admin.audit.admin.'.$type]);
         }
-        DB::table('preview_accounts')->where('id',2)->update(['password'=>password_hash('test-second',PASSWORD_DEFAULT)]);
-        $normal = $this->postJson($login,['username'=>'admin','password'=>'test-second'])->assertOk()->json('token');
-        $this->postJson($login,['username'=>'cmsadmin','password'=>'bad'])->assertUnauthorized();
-        $base='/api/admin/logs/';
-        $this->withToken($root)->getJson($base.'login?root_only=1')->assertOk()->assertJsonPath('total',2);
-        $trace=DB::table('vma_events')->where('account','1')->value('trace');
-        $this->withToken($normal)->getJson($base.'login?trace='.$trace)->assertOk()->assertJsonPath('total',0);
-        $this->getJson($base.'login?username=cmsadmin')->assertJsonPath('total',0);
+        DB::table('preview_accounts')->where('id', 2)->update(['password' => password_hash('test-second', PASSWORD_DEFAULT)]);
+        $normal = $this->postJson($login, ['username' => 'admin', 'password' => 'test-second'])->assertOk()->json('token');
+        $this->postJson($login, ['username' => 'cmsadmin', 'password' => 'bad'])->assertUnauthorized();
+        $base = '/api/admin/logs/';
+        $this->withToken($root)->getJson($base.'login?root_only=1')->assertOk()->assertJsonPath('total', 2);
+        $trace = DB::table('vma_events')->where('account', '1')->value('trace');
+        $this->withToken($normal)->getJson($base.'login?trace='.$trace)->assertOk()->assertJsonPath('total', 0);
+        $this->getJson($base.'login?username=cmsadmin')->assertJsonPath('total', 0);
         $this->getJson($base.'login?root_only=1')->assertForbidden();
         $this->getJson($base.'login?export_ids='.$trace)->assertForbidden();
-        $this->getJson($base.'login')->assertJsonPath('total',1);
-        foreach (['1','2','2'] as $account) {
-            $event=['panel'=>'admin','subject'=>'preview-admin','account'=>$account,'username'=>$account==='1'?'cmsadmin':'admin',
-                'trace'=>(string) Str::uuid(),'endpoint'=>'manage/roles/edit','method'=>'POST'];
-            app(\Chencongbao\LaravelVbenMultiAdmin\Logging\ActivityLogService::class)->record($event,
-                ['target'=>31,'before'=>['active'=>true],'after'=>['active'=>false,'password'=>'hidden-marker']],hrtime(true),200,'ok');
+        $this->getJson($base.'login')->assertJsonPath('total', 1);
+        DB::table('vma_role_permissions')->where('role_id', $role)->whereIn('permission', ['admin.manage.login.statistics', 'admin.manage.login.analysis', 'admin.manage.operation.statistics'])->delete();
+        $this->getJson($base.'login?statistics=basic')->assertForbidden();
+        foreach (['statistics', 'analysis'] as $grant) {
+            DB::table('vma_role_permissions')->insert(['role_id' => $role, 'permission' => 'admin.manage.login.'.$grant]);
+            if ($grant === 'statistics') {
+                $this->getJson($base.'login?statistics=detail')->assertForbidden();
+            }
         }
-        $row=DB::table('vma_events')->latest('id')->first();
-        $this->assertSame('manage.roles.edit',$row->event);
-        $this->assertStringNotContainsString('hidden-marker',$row->details);
-        $url=$base.'operation?trace='.$row->trace;
-        $this->getJson($url,['Accept-Language'=>'zh-CN'])->assertOk()->assertJsonCount(1,'items.0.timeline')
-            ->assertJsonPath('items.0.table_label','角色')->assertJsonPath('items.0.changes.0.field','启用状态')
-            ->assertJsonPath('items.0.changes.0.after','禁用')->assertJsonMissing(['username'=>'cmsadmin']);
-        $this->withToken($root)->getJson($url,['Accept-Language'=>'en-US'])->assertOk()->assertJsonCount(2,'items.0.timeline')
-            ->assertJsonPath('items.0.changes.0.after','Disabled')->assertJsonPath('items.0.table_label','Roles');
-        $this->getJson($url.'&root_only=1')->assertJsonPath('total',0);
+        $this->getJson($base.'login?statistics=detail')->assertOk()->assertJsonPath('metrics.total', 1)->assertJsonPath('groups.daily.0.amount', 1);
+        $this->getJson($base.'login?statistics=basic&username=cmsadmin')->assertOk()->assertJsonPath('metrics.total', 0);
+        $this->getJson($base.'login?statistics=basic&root_only=1')->assertForbidden();
+        $this->getJson($base.'operation?statistics=basic')->assertForbidden();
+        foreach (['1', '2', '2'] as $account) {
+            $event = ['panel' => 'admin', 'subject' => 'preview-admin', 'account' => $account, 'username' => $account === '1' ? 'cmsadmin' : 'admin',
+                'trace' => (string) Str::uuid(), 'endpoint' => 'manage/roles/edit', 'method' => 'POST'];
+            app(ActivityLogService::class)->record($event,
+                ['target' => 31, 'before' => ['active' => true], 'after' => ['active' => false, 'password' => 'hidden-marker']], hrtime(true), 200, 'ok');
+        }
+        $row = DB::table('vma_events')->latest('id')->first();
+        $this->assertSame('manage.roles.edit', $row->event);
+        $this->assertStringNotContainsString('hidden-marker', $row->details);
+        $url = $base.'operation?trace='.$row->trace;
+        $this->getJson($url, ['Accept-Language' => 'zh-CN'])->assertOk()->assertJsonCount(1, 'items.0.timeline')
+            ->assertJsonPath('items.0.table_label', '角色')->assertJsonPath('items.0.changes.0.field', '启用状态')
+            ->assertJsonPath('items.0.changes.0.after', '禁用')->assertJsonMissing(['username' => 'cmsadmin']);
+        $this->withToken($root)->getJson($url, ['Accept-Language' => 'en-US'])->assertOk()->assertJsonCount(2, 'items.0.timeline')
+            ->assertJsonPath('items.0.changes.0.after', 'Disabled')->assertJsonPath('items.0.table_label', 'Roles');
+        $this->getJson($url.'&root_only=1')->assertJsonPath('total', 0);
     }
 
     public function test_column_settings_do_not_transfer_between_accounts(): void

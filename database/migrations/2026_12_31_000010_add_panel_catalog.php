@@ -1,7 +1,7 @@
 <?php
 
-use Chencongbao\LaravelVbenMultiAdmin\Management\PanelStore;
 use Chencongbao\LaravelVbenMultiAdmin\Panel\Registry;
+use Chencongbao\LaravelVbenMultiAdmin\Services\Management\PanelStore;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;

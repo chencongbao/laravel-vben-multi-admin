@@ -2,6 +2,7 @@
 
 namespace Chencongbao\LaravelVbenMultiAdmin\Frontend;
 
+use Chencongbao\LaravelVbenMultiAdmin\Management\Denied;
 use Illuminate\Support\Facades\File;
 use RuntimeException;
 use Symfony\Component\Process\Process;
@@ -33,6 +34,10 @@ final class Releases
     {
         $file = $this->private.'/state.json';
 
+        if (is_link($file)) {
+            throw new RuntimeException('Unsafe release metadata');
+        }
+
         return is_file($file) ? $this->json($file) : ['latest' => null, 'current' => null, 'previous' => null, 'published' => [], 'history' => []];
     }
 
@@ -50,9 +55,17 @@ final class Releases
         }
     }
 
-    public function run(string $action, ?string $version = null): string
+    public function revision(array $state): string
+    {
+        return hash('sha256', json_encode([$this->id, $state], JSON_THROW_ON_ERROR));
+    }
+
+    public function run(string $action, ?string $version = null, ?string $revision = null): string
     {
         File::ensureDirectoryExists($this->private, 0700);
+        if (is_link($this->private.'/release.lock')) {
+            throw new RuntimeException('Unsafe release lock');
+        }
         $lock = fopen($this->private.'/release.lock', 'c');
         if (! $lock) {
             throw new RuntimeException('Cannot open release lock');
@@ -62,6 +75,24 @@ final class Releases
                 throw new RuntimeException('Panel release in progress');
             }
             $s = $this->state();
+            if ($revision !== null && (! hash_equals($this->revision($s), $revision) || $version === null || $version === $s['current'] ||
+                ! match ($action) {
+                    'publish' => $version === $s['latest'] && ! isset($s['published'][$version]),
+                    'rollback' => isset($s['published'][$version]),
+                    default => false,
+                })) {
+                throw new Denied('stale_release', 409);
+            }
+            if ($action === 'install') {
+                if ($s['current']) {
+                    $this->verify($this->public.'/'.$s['current'], $this->manifest($s['current'])['files']);
+
+                    return $s['current'];
+                }
+                $version = $this->prebuilt(true);
+                $s['latest'] ??= $version;
+                $action = 'publish';
+            }
             if ($action === 'build') {
                 $version = $this->build();
                 $s['latest'] = $version;
@@ -97,6 +128,48 @@ final class Releases
         }
     }
 
+    public function prebuilt(bool $import = false): string
+    {
+        $root = dirname(__DIR__, 2).'/resources/prebuilt/'.$this->id;
+        $assets = $root.'/assets';
+        $m = $this->json($root.'/manifest.json');
+        $version = $m['version'];
+        if ($m['panel'] !== $this->id || ! preg_match('/^[0-9]{14}-[a-f0-9]{10}$/D', $version)
+            || ! $m['files'] || is_link($assets.'/index.html')
+            || ! hash_equals($m['html'], hash_file('sha256', $assets.'/index.html'))
+            || $this->hashes($assets, true) !== $m['files']) {
+            throw new RuntimeException('Invalid bundled frontend');
+        }
+        if (! $import) {
+            return $version;
+        }
+        $dir = $this->private.'/'.$version;
+        if (is_link($dir)) {
+            throw new RuntimeException('Invalid release directory');
+        }
+        if (! is_dir($dir)) {
+            $stage = $this->private.'/.import-'.bin2hex(random_bytes(6));
+            try {
+                if (! File::copyDirectory($assets, $stage.'/dist')) {
+                    throw new RuntimeException('Asset import failed');
+                }
+                $this->atomic($stage.'/manifest.json', $m);
+                if (! rename($stage, $dir)) {
+                    throw new RuntimeException('Cannot promote imported build');
+                }
+            } finally {
+                if (is_dir($stage)) {
+                    File::deleteDirectory($stage);
+                }
+            }
+        }
+        if ($this->manifest($version) !== $m) {
+            throw new RuntimeException('Release collision');
+        }
+
+        return $version;
+    }
+
     private function build(): string
     {
         $version = gmdate('YmdHis').'-'.bin2hex(random_bytes(5));
@@ -108,7 +181,7 @@ final class Releases
         }
         $base = '/vendor/multi-admin/'.$this->id.'/'.$version.'/';
         File::ensureDirectoryExists($dir, 0700);
-        $process = new Process([$vite, 'build', '--mode', 'production', '--base', $base, '--outDir', $dir.'/dist'], $app, ['VMA_PANEL' => $this->id, 'VMA_DEV_META' => false, 'NODE_ENV' => 'production']);
+        $process = new Process([$vite, 'build', '--mode', 'production', '--base', $base, '--outDir', $dir.'/dist'], $app, ['VMA_PANEL_ROOT' => resource_path('panels'), 'VMA_PANEL' => $this->id, 'VMA_DEV_META' => false, 'NODE_ENV' => 'production']);
         $process->setTimeout(600);
         if ($process->run() !== 0) {
             throw new RuntimeException('Vite build failed. Check Node, dependencies and the panel workspace. ');
@@ -143,6 +216,12 @@ final class Releases
         }
 
         return $m;
+    }
+
+    public function verifyCurrent(): void
+    {
+        [$version] = $this->entry();
+        $this->verify($this->public.'/'.$version, $this->manifest($version)['files']);
     }
 
     public function entry(): array

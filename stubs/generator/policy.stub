@@ -1,0 +1,20 @@
+<?php
+
+namespace {{namespace}};
+
+use Chencongbao\LaravelVbenMultiAdmin\Panel\Context;
+use Chencongbao\LaravelVbenMultiAdmin\Policies\BusinessPolicy;
+use Illuminate\Database\Eloquent\Model;
+
+final class {{class}} extends BusinessPolicy
+{
+    public function model(): string
+    {
+        return {{model}};
+    }
+
+    public function allows(Context $actor, string $action, ?Model $record): bool
+    {
+        return false;
+    }
+}

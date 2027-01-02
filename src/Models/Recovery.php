@@ -2,13 +2,7 @@
 
 namespace Chencongbao\LaravelVbenMultiAdmin\Models;
 
-use Illuminate\Database\Eloquent\Model;
+use Chencongbao\LaravelVbenMultiAdmin\Models\Auth\Recovery as ModuleClass;
 
-final class Recovery extends Model
-{
-    protected $table = 'vma_recovery';
-
-    public $timestamps = false;
-
-    public const AUDIT_FIELDS = [];
-}
+/** @deprecated Use the module namespace. */
+class_alias(ModuleClass::class, __NAMESPACE__.'\\Recovery');

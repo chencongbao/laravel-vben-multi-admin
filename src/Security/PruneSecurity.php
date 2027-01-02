@@ -2,7 +2,7 @@
 
 namespace Chencongbao\LaravelVbenMultiAdmin\Security;
 
-use Chencongbao\LaravelVbenMultiAdmin\Management\Audit;
+use Chencongbao\LaravelVbenMultiAdmin\Services\Logs\Audit;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;

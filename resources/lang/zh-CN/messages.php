@@ -1,6 +1,15 @@
 <?php
 
 return [
+    'adminName' => '超管',
+    'protectionRead' => '查看:name登录防护',
+    'protectionEdit' => '修改:name登录防护',
+    'logCategory' => ':name日志',
+    'logLogin' => ':name登录日志',
+    'logOperation' => ':name操作日志',
+
+    'self_block' => '不能拉黑当前登录 IP',
+    'already_blocked' => '该 IP 已在黑名单中',
     'unauthorized' => '请重新登录',
     'forbidden' => '操作被拒绝',
     'conflict' => '数据冲突，请刷新重试',

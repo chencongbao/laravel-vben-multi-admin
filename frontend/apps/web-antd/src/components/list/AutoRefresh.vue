@@ -1,16 +1,30 @@
 <script setup lang="ts">
-import { computed, ref, watch, onBeforeUnmount, onMounted, onActivated, onDeactivated } from "vue";
-import { Select, Switch } from "ant-design-vue";
-import { $t } from "@vben/locales";
-const props = defineProps<{ paused: boolean; failed: boolean; refresh: () => Promise<void> }>();
-const enabled = ref(false),
-    visible = ref(!document.hidden),
-    active = ref(true),
-    seconds = ref(10),
-    left = ref(10);
-let timer: ReturnType<typeof setTimeout> | undefined,
-    failures = 0,
-    generation = 0;
+import {
+    computed,
+    onActivated,
+    onBeforeUnmount,
+    onDeactivated,
+    onMounted,
+    ref,
+    watch,
+} from 'vue';
+
+import { $t } from '@vben/locales';
+
+import { Select, Switch } from 'ant-design-vue';
+const props = defineProps<{
+    failed: boolean;
+    paused: boolean;
+    refresh: () => Promise<void>;
+}>();
+const active = ref(true);
+const enabled = ref(false);
+const left = ref(10);
+const seconds = ref(10);
+const visible = ref(!document.hidden);
+let failures = 0;
+let generation = 0;
+let timer: ReturnType<typeof setTimeout> | undefined;
 const paused = computed(() => props.paused || !visible.value || !active.value);
 function visibility() {
     visible.value = !document.hidden;
@@ -41,18 +55,22 @@ watch(paused, (p) => {
 });
 onActivated(() => (active.value = true));
 onDeactivated(() => (active.value = false));
-onMounted(() => document.addEventListener("visibilitychange", visibility));
+onMounted(() => document.addEventListener('visibilitychange', visibility));
 onBeforeUnmount(() => {
     generation++;
     clearTimeout(timer);
-    document.removeEventListener("visibilitychange", visibility);
+    document.removeEventListener('visibilitychange', visibility);
 });
 </script>
 <template>
     <div class="auto">
-        <span v-if="enabled" class="count">{{
-            paused ? $t("business.listPaused") : $t("business.nextRefresh", { n: left })
-        }}</span>
+        <span v-if="enabled" class="count">
+            {{
+                paused
+                    ? $t('business.listPaused')
+                    : $t('business.nextRefresh', { n: left })
+            }}
+        </span>
         <div class="switcher">
             <svg
                 width="15"
@@ -63,9 +81,10 @@ onBeforeUnmount(() => {
                 stroke-width="1.8"
             >
                 <circle cx="12" cy="12" r="9" />
-                <path d="M12 6v6l4 2" /></svg
-            >{{ $t("business.autoRefresh")
-            }}<Switch
+                <path d="M12 6v6l4 2" />
+            </svg>
+            {{ $t('business.autoRefresh') }}
+            <Switch
                 v-model:checked="enabled"
                 size="small"
                 :aria-label="$t('business.autoRefresh')"
@@ -89,26 +108,30 @@ onBeforeUnmount(() => {
 .auto,
 .switcher {
     display: flex;
-    align-items: center;
-    gap: 7px;
     flex-wrap: wrap;
+    gap: 7px;
+    align-items: center;
 }
+
 .auto {
     gap: var(--list-gap, 12px);
 }
+
 .switcher {
     flex-wrap: nowrap;
-    padding: 0 var(--list-padding, 18px);
     height: var(--list-height, 38px);
-    border-radius: var(--list-radius, 6px);
-    background: hsl(var(--card));
-    border: 1px solid color-mix(in srgb, hsl(var(--primary)) 55%, hsl(var(--border)));
-    color: hsl(var(--primary));
+    padding: 0 var(--list-padding, 18px);
     font-size: 14px;
+    color: hsl(var(--primary));
+    background: hsl(var(--card));
+    border: 1px solid
+        color-mix(in srgb, hsl(var(--primary)) 55%, hsl(var(--border)));
+    border-radius: var(--list-radius, 6px);
 }
+
 .count {
-    color: hsl(var(--muted-foreground));
     font-size: 12px;
     font-variant-numeric: tabular-nums;
+    color: hsl(var(--muted-foreground));
 }
 </style>

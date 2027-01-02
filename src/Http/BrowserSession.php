@@ -15,9 +15,25 @@ final class BrowserSession
         return 'vma_'.hash('sha256', $panel['id'].'|'.$panel['api_prefix']);
     }
 
+    private static function allowsLocalHttp(Request $request): bool
+    {
+        if (! app()->environment('local') || ! in_array($request->server('REMOTE_ADDR'), ['127.0.0.1', '::1'], true)) {
+            return false;
+        }
+
+        $url = parse_url((string) config('app.url'));
+        $host = strtolower($url['host'] ?? '');
+
+        return ($url['scheme'] ?? '') === 'http'
+            && ! isset($url['user']) && ! isset($url['pass'])
+            && (in_array($host, ['localhost', '127.0.0.1', '[::1]'], true) || str_ends_with($host, '.localhost'))
+            && $host === $request->getHost()
+            && ($url['port'] ?? 80) === $request->getPort();
+    }
+
     public static function check(Request $r): void
     {
-        if (! $r->isSecure() && ! app()->runningUnitTests() && ! (app()->environment('local') && in_array($r->getHost(), ['localhost', '127.0.0.1', '::1', '[::1]'], true))) {
+        if (! $r->isSecure() && ! app()->runningUnitTests() && ! self::allowsLocalHttp($r)) {
             throw new Denied('https_required');
         }
         if ($r->headers->get('Sec-Fetch-Site', 'same-origin') !== 'same-origin' || ($r->headers->has('Origin') && $r->headers->get('Origin') !== $r->getSchemeAndHttpHost()) || $r->headers->has('Authorization')) {
@@ -48,7 +64,7 @@ final class BrowserSession
         if (($data[0] ?? null) !== $name || ! hash_equals($data[1], (string) $r->header('X-VMA-Session'))) {
             throw new Denied('invalid_browser_session', 401);
         }
-        $r->attributes->set('vma.login',$data[3]);
+        $r->attributes->set('vma.login', $data[3]);
 
         return $data[2];
     }

@@ -2,8 +2,8 @@
 
 namespace Chencongbao\LaravelVbenMultiAdmin\Frontend;
 
-use Chencongbao\LaravelVbenMultiAdmin\Management\PanelStore;
 use Chencongbao\LaravelVbenMultiAdmin\Panel\Registry;
+use Chencongbao\LaravelVbenMultiAdmin\Services\Management\PanelStore;
 use Illuminate\Console\Command;
 
 final class SyncCatalog extends Command

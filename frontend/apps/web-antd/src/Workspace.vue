@@ -1,24 +1,32 @@
 <script setup lang="ts">
-import { $t } from "@vben/locales";
-import { computed } from "vue";
-import { useAccessStore } from "@vben/stores";
-import { Page, WorkbenchQuickNav } from "@vben/common-ui";
-import { useRoute, useRouter } from "vue-router";
-import { brandName, logo } from "./panel";
-import { me, username, permissions } from "./session";
-import { english, loginName } from "./loginLocale";
-import custom from "virtual:panel-workspace";
-const route = useRoute(),
-    router = useRouter(),
-    access = useAccessStore();
-const colors = ["#1677ff", "#0d9488", "#7c55df", "#db8420"];
+import { computed } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+
+import { Page, WorkbenchQuickNav } from '@vben/common-ui';
+import { $t } from '@vben/locales';
+import { useAccessStore } from '@vben/stores';
+
+import custom from 'virtual:panel-workspace';
+
+import { loginName } from './loginLocale';
+import { brandName, logo } from './panel';
+import { me, permissions, username } from './session';
+const access = useAccessStore();
+const route = useRoute();
+const router = useRouter();
+const colors = ['#1677ff', '#0d9488', '#7c55df', '#db8420'];
 const groups = computed(() =>
     access.accessMenus
         .filter((m) => m.children?.length)
         .flatMap((m, i) => {
-            const groups = m.children!.some((c) => c.children?.length) ? m.children! : [m];
+            const groups = m.children!.some((c) => c.children?.length)
+                ? m.children!
+                : [m];
             return groups.map((group) => ({
-                name: group === m ? $t(m.name) : $t(m.name) + " / " + $t(group.name),
+                name:
+                    group === m
+                        ? $t(m.name)
+                        : $t(m.name) + ' / ' + $t(group.name),
                 items: (group.children ?? []).map((c) => ({
                     title: $t(c.name),
                     icon: c.icon!,
@@ -39,16 +47,19 @@ function go(item: { url: string }) {
             :is="custom"
             :account="me.account"
             :permissions="permissions"
-            :path="route.path" />
-        <template v-else
-            ><div class="card-box flex items-center gap-5 p-6">
+            :path="route.path"
+        />
+        <template v-else>
+            <div class="card-box flex items-center gap-5 p-6">
                 <img :src="logo" class="size-14 rounded-xl" alt="" />
                 <div>
                     <h1 class="text-xl font-semibold">
-                        {{ me.welcome || $t("menu.welcome") }}{{ english ? ", " : "，"
-                        }}{{ username }}
+                        {{ me.welcome || $t('menu.welcome')
+                        }}{{ $t('access.separator') }}{{ username }}
                     </h1>
-                    <p class="mt-2 text-muted-foreground">{{ brandName }} · {{ loginName }}</p>
+                    <p class="mt-2 text-muted-foreground">
+                        {{ brandName }} · {{ loginName }}
+                    </p>
                 </div>
             </div>
             <div class="quick-links mt-4 grid gap-4 lg:grid-cols-2">
@@ -59,8 +70,9 @@ function go(item: { url: string }) {
                     :title="g.name"
                     @click="go"
                 />
-            </div> </template
-    ></Page>
+            </div>
+        </template>
+    </Page>
 </template>
 
 <style scoped>
@@ -70,9 +82,11 @@ function go(item: { url: string }) {
     padding-block: 1.75rem;
     border-bottom: 0;
 }
+
 .quick-links :deep(.group:not(:last-child)) {
     border-right-width: 1px;
 }
+
 .quick-links :deep(.group:last-child) {
     border-right: 0;
 }

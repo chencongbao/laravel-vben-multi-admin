@@ -1,6 +1,15 @@
 <?php
 
 return [
+    'adminName' => 'Admin',
+    'protectionRead' => 'View :name login protection',
+    'protectionEdit' => 'Edit :name login protection',
+    'logCategory' => ':name Logs',
+    'logLogin' => ':name Login Logs',
+    'logOperation' => ':name Operation Logs',
+
+    'self_block' => 'You cannot block your current IP address.',
+    'already_blocked' => 'This IP address is already blocked.',
     'unauthorized' => 'Sign in again',
     'forbidden' => 'Access denied',
     'conflict' => 'Refresh and try again',

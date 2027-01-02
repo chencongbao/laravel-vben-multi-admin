@@ -2,13 +2,7 @@
 
 namespace Chencongbao\LaravelVbenMultiAdmin\Models;
 
-use Illuminate\Database\Eloquent\Model;
+use Chencongbao\LaravelVbenMultiAdmin\Models\Profile\Factor as ModuleClass;
 
-final class Factor extends Model
-{
-    protected $table = 'vma_factors';
-
-    public $timestamps = false;
-
-    public const AUDIT_FIELDS = ['totp'];
-}
+/** @deprecated Use the module namespace. */
+class_alias(ModuleClass::class, __NAMESPACE__.'\\Factor');

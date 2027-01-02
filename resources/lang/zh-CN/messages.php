@@ -8,6 +8,9 @@ return [
     'logLogin' => ':name登录日志',
     'logOperation' => ':name操作日志',
 
+    'session_ip_changed' => '登录 IP 已变更，请重新登录。',
+    'session_replaced' => '账号已在其他设备登录，请重新登录。',
+    'binding_ip_required' => '请先配置与当前 IP 匹配的登录白名单。',
     'self_block' => '不能拉黑当前登录 IP',
     'already_blocked' => '该 IP 已在黑名单中',
     'unauthorized' => '请重新登录',

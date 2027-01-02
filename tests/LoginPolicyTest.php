@@ -12,10 +12,13 @@ use Chencongbao\Tianai\CaptchaServiceProvider;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Router;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Laravel\Sanctum\SanctumServiceProvider;
 use MultiAdminExample\Directory;
 use Orchestra\Testbench\TestCase;
+use PragmaRX\Google2FA\Google2FA;
 
 require_once __DIR__.'/../examples/Directory.php';
 
@@ -41,6 +44,7 @@ final class LoginPolicyTest extends TestCase
         $this->loadMigrationsFrom(__DIR__.'/../vendor/laravel/sanctum/database/migrations');
         $this->loadMigrationsFrom(__DIR__.'/../database/migrations');
         Directory::seed(rootHash: password_hash('test-super', PASSWORD_DEFAULT));
+        DB::table('preview_accounts')->where('id', 1)->update(['login_white_ip' => '["127.0.0.1"]']);
         config(['app.key' => 'base64:'.base64_encode(random_bytes(32))]);
         $this->app->instance(LoginCaptcha::class, new class extends LoginCaptcha
         {
@@ -129,12 +133,28 @@ final class LoginPolicyTest extends TestCase
         }
         $this->flushHeaders();
         $token = $this->postJson('/api/admin/login', ['username' => 'admin', 'password' => 'test-second', 'captcha_token' => str_repeat('a', 48)])->assertOk()->json('token');
-        $policy = $this->withToken($token)->getJson($path.'read')->assertOk()->json();
-        unset($policy['available'],$policy['mandatory']);
-        $policy += ['reason' => 'Policy test', 'login' => 'admin', 'password' => 'test-second'];
+        $this->withToken($token)->getJson($path.'read')->assertForbidden();
         $this->postJson($path.'preview', ['type' => 'ROTATE'])->assertForbidden();
-        $this->postJson($path.'edit', ['enabled' => false] + $policy)->assertForbidden();
-        $this->getJson($path.'read')->assertJsonPath('enabled', true);
+        $this->postJson($path.'edit', ['version' => 'initial', 'require_totp' => true])->assertForbidden();
+        $this->assertDatabaseCount('vma_login_policies', 0);
+    }
+
+    public function test_versioned_risk_keys_fit_database_cache_and_isolate_scopes(): void
+    {
+        $version = (string) Str::uuid();
+        $scope = LoginPolicy::scope('admin');
+        $namespace = LoginCaptcha::riskNamespace($scope.':login:'.$version);
+        foreach ([$scope.':preview:'.$version, $scope.':login:initial', LoginPolicy::scope('merchant').':login:'.$version] as $other) {
+            self::assertNotSame($namespace, LoginCaptcha::riskNamespace($other));
+        }
+        $prefix = str_repeat('p', 32);
+        $digest = hash('sha256', 'fixture');
+        $types = LoginPolicy::available(app(Registry::class)->get('admin'));
+        self::assertNotEmpty($types);
+        foreach ($types as $type) {
+            $key = $prefix.'tac:risk:'.$namespace.$digest.':track:'.$type.':'.$digest.':lock';
+            self::assertLessThanOrEqual(255, strlen($key), $type);
+        }
     }
 
     public function test_every_available_type_round_trips_and_issues_separate_challenges(): void
@@ -179,6 +199,60 @@ final class LoginPolicyTest extends TestCase
         $restored = $this->getJson($path.'read')->assertOk()->json();
         unset($restored['version'],$original['version']);
         $this->assertSame($original, $restored);
+    }
+
+    public function test_browser_binding_expires_and_requires_a_new_code_after_reset(): void
+    {
+        $headers = ['X-VMA-Scope' => 'google', 'X-VMA-Target' => 'admin'];
+        $this->withHeaders($headers)->postJson('/api/admin/manage/security/edit', ['version' => 'initial', 'require_totp' => true])->assertOk();
+        $this->flushHeaders();
+        $this->withHeader('X-VMA-Session', 'start');
+        $path = '/api/admin/login';
+        $auth = ['username' => 'cmsadmin', 'password' => 'test-super'];
+        $begin = fn () => $this->postJson($path, $auth + ['captcha_token' => str_repeat('a', 48)])
+            ->assertOk()->assertJsonMissingPath('session_key')->assertJsonMissingPath('token')->assertJsonStructure(['qr', 'otp_challenge'])->json();
+        $qr = $begin();
+        $this->travel(301)->seconds();
+        $this->postJson($path, $auth + ['otp' => '123456', 'captcha_token' => $qr['otp_challenge']])->assertStatus(428);
+        $qr = $begin();
+        $secret = Crypt::decryptString(DB::table('vma_factors')->value('pending'));
+        $code = (new Google2FA)->oathTotp($secret, intdiv(now()->timestamp, 30));
+        $this->postJson($path, $auth + ['otp' => $code, 'captcha_token' => $qr['otp_challenge']])->assertOk()->assertJsonStructure(['session_key'])->assertJsonMissingPath('token');
+        $next = $this->postJson($path, $auth + ['captcha_token' => str_repeat('a', 48)])->assertOk()->assertJsonMissingPath('qr')->json();
+        $this->postJson($path, $auth + ['otp' => $code, 'captcha_token' => $next['otp_challenge']])->assertUnauthorized();
+        $events = DB::table('vma_events')->get()->toJson();
+        foreach ([$secret, $qr['qr'], $qr['otp_challenge']] as $sensitive) {
+            $this->assertStringNotContainsString($sensitive, $events);
+        }
+        DB::table('vma_factors')->update(['secret' => null, 'counter' => 0, 'revision' => 3]);
+        DB::table('preview_accounts')->where('id', 1)->update(['login_white_ip' => null]);
+        $this->postJson($path, $auth + ['captcha_token' => str_repeat('a', 48)])->assertForbidden()->assertJsonMissingPath('qr');
+        DB::table('preview_accounts')->where('id', 1)->update(['login_white_ip' => '["127.0.0.1"]']);
+        $this->assertNotSame($qr['qr'], $begin()['qr']);
+    }
+
+    public function test_google_switch_is_scoped_and_does_not_require_captcha_module(): void
+    {
+        $registry = app(Registry::class);
+        $panels = $registry->all();
+        $panels['merchant'] = ['id' => 'merchant', 'user_type' => 2, 'login_captcha' => false] + $panels['admin'];
+        (new \ReflectionProperty($registry, 'items'))->setValue($registry, $panels);
+        $path = '/api/admin/manage/security/';
+        $this->withHeaders(['X-VMA-Scope' => 'google', 'X-VMA-Target' => 'missing'])->getJson($path.'read')->assertForbidden();
+        $this->withHeader('X-VMA-Target', 'merchant')->getJson($path.'read')->assertOk()->assertJsonMissingPath('types');
+        $body = ['version' => 'initial', 'require_totp' => true];
+        $this->postJson($path.'edit', $body + ['enabled' => false])->assertStatus(422);
+        $saved = $this->postJson($path.'edit', $body)->assertOk()->assertJsonPath('require_totp', true);
+        $this->assertFalse(LoginPolicy::read($panels['admin'])['require_totp']);
+        $this->assertTrue(LoginPolicy::read($panels['merchant'])['require_totp']);
+        $this->postJson($path.'edit', $body)->assertStatus(409);
+        $this->postJson($path.'edit', ['version' => $saved->json('version'), 'require_totp' => false])->assertOk()->assertJsonPath('require_totp', false);
+        $this->assertDatabaseCount('vma_login_policies', 1);
+        DB::table('preview_accounts')->where('id', 1)->update(['login_white_ip' => null]);
+        $this->withHeader('X-VMA-Target', 'admin')->postJson($path.'edit', $body)->assertOk()->assertJsonPath('require_totp', true);
+        $this->flushHeaders();
+        $this->postJson('/api/admin/login', ['username' => 'cmsadmin', 'password' => 'test-super', 'captcha_token' => str_repeat('a', 48)])
+            ->assertForbidden()->assertJsonPath('code', 'binding_ip_required')->assertJsonMissingPath('qr')->assertJsonMissingPath('token');
     }
 
     public function test_totp_only_save_cannot_write_captcha_fields(): void
@@ -260,7 +334,7 @@ final class LoginPolicyTest extends TestCase
         $payload['version'] = $result->json('version');
         $this->postJson($path.'edit', ['enabled' => false, 'require_totp' => true] + $payload)->assertOk();
         $this->postJson($gen, [])->assertJsonPath('code', 204);
-        $this->postJson('/api/admin/login', ['username' => 'cmsadmin', 'password' => 'test-super'])->assertOk()->assertJsonPath('enrollment_required', true);
+        $this->postJson('/api/admin/login', ['username' => 'cmsadmin', 'password' => 'test-super'])->assertOk()->assertJsonMissingPath('token')->assertJsonStructure(['qr', 'otp_challenge']);
         $this->assertStringNotContainsString('test-super', DB::table('vma_events')->get()->toJson());
     }
 }

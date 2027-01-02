@@ -6,14 +6,12 @@ import { Page } from '@vben/common-ui';
 import { $t as tr } from '@vben/locales';
 
 import Blacklist from './Blacklist.vue';
-import BlockPolicy from './BlockPolicy.vue';
 import BrandSettings from './BrandSettings.vue';
 import Management from './Management.vue';
 import Operations from './Operations.vue';
 import { panel } from './panel';
 import { type PlatformTarget, providePlatform } from './platform';
 import Security from './Security.vue';
-import SecuritySettings from './SecuritySettings.vue';
 import {
     allowedSecurity,
     me,
@@ -25,27 +23,11 @@ import {
 } from './session';
 const props = defineProps<{ scope?: string; target?: PlatformTarget }>();
 const api = providePlatform(props.target, props.scope);
-const captcha = props.target?.captcha ?? panel.login_captcha;
-const protection = computed(
-    () =>
-        panel.id === 'admin' &&
-        permissions.value.some(
-            (key) =>
-                key.startsWith('admin.manage.protection.') &&
-                key.endsWith('.read') &&
-                (!props.target ||
-                    key ===
-                        'admin.manage.protection.' + props.target.id + '.read'),
-        ),
-);
 const accessTab = (key: string) =>
-    (key === 'security' && protection.value) ||
     permissions.value.includes(panel.id + '.manage.' + key + '.read');
 const lastSetting = history.state?.vmaSetting;
 const setting = ref(
-    ['brand', 'security'].includes(lastSetting) && accessTab(lastSetting)
-        ? lastSetting
-        : 'general',
+    lastSetting === 'brand' && accessTab(lastSetting) ? lastSetting : 'general',
 );
 function selectSetting(key: string) {
     setting.value = key;
@@ -73,14 +55,6 @@ function saved(value: string) {
                 v-for="t in [
                     { key: 'general', name: tr('business.generalSettings') },
                     { key: 'brand', name: tr('business.brandSettings') },
-                    ...(captcha || protection
-                        ? [
-                              {
-                                  key: 'security',
-                                  name: tr('business.securitySettings'),
-                              },
-                          ]
-                        : []),
                 ].filter((t) => t.key === 'general' || accessTab(t.key))"
                 :key="t.key"
                 class="py-3"
@@ -94,24 +68,8 @@ function saved(value: string) {
                 {{ t.name }}
             </button>
         </div>
-        <div
-            v-if="
-                section === 'settings' &&
-                setting === 'security' &&
-                accessTab('security')
-            "
-            class="grid min-w-0 gap-4"
-        >
-            <SecuritySettings
-                v-if="
-                    captcha &&
-                    permissions.includes(`${me.panel}.manage.security.read`)
-                "
-            />
-            <BlockPolicy v-if="protection" />
-        </div>
         <BrandSettings
-            v-else-if="
+            v-if="
                 section === 'settings' &&
                 setting === 'brand' &&
                 permissions.includes(`${me.panel}.manage.brand.read`)

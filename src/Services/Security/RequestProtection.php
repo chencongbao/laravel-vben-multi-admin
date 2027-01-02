@@ -40,16 +40,20 @@ final class RequestProtection
                 throw new Denied('ip_blocked', 403);
             }
         }
-        if ($panel['login_captcha'] ?? false) {
-            $policy = LoginPolicy::read($panel);
-            $panel['require_totp'] = $policy['require_totp'];
-            $request->attributes->set('vma.policy', $policy);
+        if ($endpoint !== 'login') {
+            return;
         }
-        $required = $endpoint === 'login' && isset($policy) && CaptchaTrigger::required($panelId, $event['ip'], $policy);
-        if ($endpoint === 'login' && isset($policy) && ! $required && $request->json('otp') !== null && $request->json('captcha_token') === null) {
+        $policy = LoginPolicy::read($panel);
+        $panel['require_totp'] = $policy['require_totp'];
+        if (! $panel['login_captcha']) {
+            $policy['enabled'] = false;
+        }
+        $request->attributes->set('vma.policy', $policy);
+        $required = CaptchaTrigger::required($panelId, $event['ip'], $policy);
+        if ($panel['login_captcha'] && ! $required && $request->json('otp') !== null && $request->json('captcha_token') === null) {
             throw new Denied('otp_challenge_required', 428);
         }
-        if ($endpoint === 'login' && ($panel['login_captcha'] ?? false) === true && isset($policy) && ($required || $request->json('captcha_token') !== null)) {
+        if ($required || ($request->json('captcha_token') !== null && ($panel['login_captcha'] || $request->json('otp') !== null))) {
             app(LoginCaptcha::class)->verify($request, $panelId);
             $details['captcha'] = true;
         }

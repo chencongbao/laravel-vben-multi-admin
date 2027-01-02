@@ -9,6 +9,7 @@ import { Alert, Button } from 'ant-design-vue';
 
 import { accessDenied } from './components/list/latestRead';
 import { useListRead } from './components/list/useListRead';
+import SettingsPage from './components/settings/SettingsPage.vue';
 import SettingsForm from './SettingsForm.vue';
 
 const props = defineProps<{
@@ -87,17 +88,13 @@ async function save() {
 onMounted(() => load());
 </script>
 <template>
-    <article v-if="resource === 'settings'">
-        <header>
-            <h2>
-                {{
-                    $t(
-                        globalSettings
-                            ? 'business.generalSettings'
-                            : 'menu.settings',
-                    )
-                }}
-            </h2>
+    <SettingsPage
+        v-if="resource === 'settings'"
+        :title="
+            $t(globalSettings ? 'business.generalSettings' : 'menu.settings')
+        "
+    >
+        <template #actions>
             <Button
                 :disabled="busy"
                 @click="
@@ -107,7 +104,7 @@ onMounted(() => load());
             >
                 {{ $t('business.reload') }}
             </Button>
-        </header>
+        </template>
         <Alert v-if="error" type="error" :message="error" show-icon />
         <Alert v-if="success" type="success" :message="success" show-icon />
 
@@ -134,33 +131,9 @@ onMounted(() => load());
                 }}
             </p>
         </div>
-    </article>
+    </SettingsPage>
 </template>
 <style scoped>
-article {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 18px;
-    padding: 24px;
-    margin-top: 12px;
-    color: inherit;
-    background: hsl(var(--card));
-    border-radius: var(--radius);
-}
-
-header {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 12px;
-    align-items: center;
-}
-
-h2 {
-    margin-right: auto;
-    font-size: 20px;
-    font-weight: 600;
-}
-
 .fields {
     gap: 18px;
 }

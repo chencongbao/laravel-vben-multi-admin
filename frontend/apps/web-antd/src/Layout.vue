@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { LockKeyhole, UserRoundPen } from '@vben/icons';
+import { computed, defineAsyncComponent, ref, watch } from 'vue';
+
+import { LockKeyhole, MailCheck } from '@vben/icons';
 import {
     AuthenticationColorToggle,
     BasicLayout,
@@ -10,10 +12,51 @@ import { preferences } from '@vben/preferences';
 
 import { Alert, message } from 'ant-design-vue';
 
+import AppModal from './components/AppModal.vue';
 import { loginName } from './loginLocale';
 import { logo, panel } from './panel';
-import { home, profilePath, router } from './router';
-import { error, limited, lockScreen, logout, me, username } from './session';
+import { home, router } from './router';
+import {
+    error,
+    limited,
+    locked,
+    lockScreen,
+    logout,
+    me,
+    username,
+} from './session';
+const PasswordForm = defineAsyncComponent(() => import('./PasswordForm.vue'));
+const MailCenter = defineAsyncComponent(() => import('./MailCenter.vue'));
+const form = ref<{ submitting: boolean }>();
+const active = ref('');
+const accountMenus = computed(() =>
+    limited.value || panel.modules?.profile === false
+        ? []
+        : [
+              {
+                  id: 'password',
+                  text: $t('business.changePassword'),
+                  icon: LockKeyhole,
+                  handler: () => {
+                      active.value = 'password';
+                  },
+              },
+              {
+                  id: 'email',
+                  text: $t('business.email'),
+                  icon: MailCheck,
+                  handler: () => {
+                      active.value = 'email';
+                  },
+              },
+          ],
+);
+const current = computed(() =>
+    accountMenus.value.find((item) => item.id === active.value),
+);
+watch([locked, username], () => {
+    active.value = '';
+});
 async function lock() {
     try {
         await lockScreen();
@@ -49,17 +92,7 @@ async function lock() {
                 </button>
             </div>
             <UserDropdown
-                :menus="
-                    !limited && panel.modules?.profile === false
-                        ? []
-                        : [
-                              {
-                                  text: $t('menu.profile'),
-                                  icon: UserRoundPen,
-                                  handler: () => router.push(profilePath),
-                              },
-                          ]
-                "
+                :menus="accountMenus"
                 :avatar="logo"
                 :text="username"
                 :description="loginName"
@@ -77,8 +110,26 @@ async function lock() {
             />
         </template>
     </BasicLayout>
+    <AppModal
+        v-if="me && current && !locked"
+        :key="current.id"
+        open
+        :title="current.text"
+        :loading="form?.submitting"
+        :footer="false"
+        @close="active = ''"
+    >
+        <PasswordForm ref="form" v-if="current.id === 'password'" />
+        <div v-else class="account-mail"><MailCenter ref="form" /></div>
+    </AppModal>
 </template>
 <style scoped>
+.account-mail :deep(.card-box) {
+    padding: 0;
+    border: none;
+    box-shadow: none;
+}
+
 .tool {
     display: grid;
     place-items: center;

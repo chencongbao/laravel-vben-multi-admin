@@ -202,11 +202,18 @@ async function api<T>(
             502: 'delivery',
         };
         let msg = $t('business.' + (errors[res.status] ?? 'unavailable'));
-        if (endpoint === 'blacklist/block' && [409, 422].includes(res.status)) {
+        if (
+            res.status === 403 ||
+            (endpoint === 'blacklist/block' && [409, 422].includes(res.status))
+        ) {
             const detail = await res.json().catch(() => null);
             if (now !== epoch) throw new Error($t('business.sessionChanged'));
             if (
-                ['already_blocked', 'self_block'].includes(detail?.code) &&
+                [
+                    'already_blocked',
+                    'binding_ip_required',
+                    'self_block',
+                ].includes(detail?.code) &&
                 typeof detail.message === 'string'
             )
                 msg = detail.message;
@@ -216,7 +223,14 @@ async function api<T>(
             throw new Error($t('business.locked'));
         }
         if (res.status === 401 && endpoint !== 'login' && nonce) {
-            const expired = $t('business.sessionExpired');
+            const detail = await res.json().catch(() => null);
+            if (now !== epoch) throw new Error($t('business.sessionChanged'));
+            const expired =
+                ['session_ip_changed', 'session_replaced'].includes(
+                    detail?.code,
+                ) && typeof detail.message === 'string'
+                    ? detail.message
+                    : $t('business.sessionExpired');
             clearSession();
             error.value = expired;
             throw new Error(expired);
@@ -305,22 +319,25 @@ export async function restoreSession() {
                 : $t('business.signInAgain');
     }
 }
-async function login(proof = '', askOtp?: () => Promise<string>) {
+async function login(proof = '', askOtp?: (qr?: string) => Promise<string>) {
     success.value = '';
     if (pending.value) return;
     pending.value = true;
     error.value = '';
     try {
         const attempt = (captcha_token: string, code: string) =>
-            api<{ otp_challenge?: string; session_key?: string }>('login', {
-                username: username.value,
-                password: password.value,
-                ...(captcha_token ? { captcha_token } : {}),
-                ...(code ? { otp: code } : {}),
-            });
+            api<{ otp_challenge?: string; qr?: string; session_key?: string }>(
+                'login',
+                {
+                    username: username.value,
+                    password: password.value,
+                    ...(captcha_token ? { captcha_token } : {}),
+                    ...(code ? { otp: code } : {}),
+                },
+            );
         let result = await attempt(proof, otp.value);
         if (result.otp_challenge && askOtp) {
-            const code = await askOtp();
+            const code = await askOtp(result.qr);
             if (!code) return false;
             result = await attempt(result.otp_challenge, code);
         }

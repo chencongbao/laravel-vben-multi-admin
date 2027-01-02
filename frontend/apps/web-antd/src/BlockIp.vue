@@ -3,10 +3,10 @@ import { computed, ref } from 'vue';
 
 import { $t } from '@vben/locales';
 
-import { Alert, Input, message, Modal, Select } from 'ant-design-vue';
+import { Alert, Input, message, Select } from 'ant-design-vue';
 
 import { bt, sources } from './blacklist';
-import PanelTitle from './components/PanelTitle.vue';
+import AppModal from './components/AppModal.vue';
 import { api, me } from './session';
 const props = defineProps<{
     ip?: string;
@@ -69,13 +69,11 @@ async function submit() {
 }
 </script>
 <template>
-    <Modal
+    <AppModal
         open
-        :closable="false"
-        :mask-closable="false"
-        :confirm-loading="busy"
+        :loading="busy"
+        :title="title"
         :ok-text="title"
-        :cancel-text="$t('business.cancel')"
         :ok-button-props="{
             danger: !release,
             disabled:
@@ -84,14 +82,9 @@ async function submit() {
                 (!release &&
                     (targets.length === 0 || (duration === -1 && !until))),
         }"
-        @ok="submit"
-        @cancel="!busy && emit('close')"
+        @confirm="submit"
+        @close="emit('close')"
     >
-        <template #title>
-            <PanelTitle :busy="busy" @close="emit('close')">
-                {{ title }}
-            </PanelTitle>
-        </template>
         <div class="grid gap-4 py-3">
             <Alert v-if="error" type="error" :message="error" />
             <label>
@@ -147,5 +140,5 @@ async function submit() {
                 <Input v-model:value="remark" :maxlength="255" />
             </label>
         </div>
-    </Modal>
+    </AppModal>
 </template>

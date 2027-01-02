@@ -52,6 +52,53 @@ final class SuperAdminTest extends TestCase
         config(['app.key' => 'base64:'.base64_encode(random_bytes(32))]);
     }
 
+    public function test_combined_protection_save_is_atomic_and_does_not_require_an_ip_on_save(): void
+    {
+        $auth = ['username' => 'cmsadmin', 'password' => 'test-super'];
+        $token = $this->postJson('/api/admin/login', $auth)->assertOk()->json('token');
+        $policy = $this->withToken($token)->getJson('/api/admin/manage/protection/read')->assertOk()->json('policies.admin');
+        unset($policy['mandatory']);
+        $path = '/api/admin/manage/protection/edit';
+        $body = ['panel_id' => 'admin', 'single_session' => true, 'require_totp' => true] + $policy;
+        $this->postJson($path, ['policy_version' => 'outdated'] + $body)->assertStatus(409);
+        $this->assertDatabaseCount('vma_login_protection', 0);
+        $this->postJson($path, ['panel_id' => 'unknown'] + $body)->assertForbidden();
+        $this->postJson($path, $body)->assertOk()->assertJsonPath('require_totp', true)->assertJsonPath('single_session', true);
+        $this->assertDatabaseCount('vma_login_policies', 1);
+        $this->flushHeaders();
+        $this->postJson('/api/admin/login', $auth)->assertForbidden()->assertJsonPath('code', 'binding_ip_required');
+    }
+
+    public function test_session_controls_revoke_only_after_success_and_ip_changes_persist(): void
+    {
+        $auth = ['username' => 'cmsadmin', 'password' => 'test-super'];
+        $login = fn () => $this->postJson('/api/admin/login', $auth)->assertOk()->json('token');
+        $first = $login();
+        $second = $login();
+        $this->withToken($first)->getJson('/api/admin/me')->assertOk();
+        $policy = $this->getJson('/api/admin/manage/protection/read')->assertOk()->json('policies.admin');
+        $this->assertFalse($policy['single_session']);
+        $this->assertFalse($policy['bind_ip']);
+        unset($policy['mandatory']);
+        $path = '/api/admin/manage/protection/edit';
+        $body = ['panel_id' => 'admin', 'single_session' => true, 'bind_ip' => true] + $policy;
+        $this->postJson($path, ['bind_ip' => 'false'] + $body)->assertStatus(422);
+        $this->postJson($path, $body)->assertOk();
+        $this->postJson('/api/admin/login', ['password' => 'incorrect'] + $auth)->assertUnauthorized();
+        $this->withToken($second)->getJson('/api/admin/me')->assertOk();
+        $latest = $login();
+        $this->withToken($first)->getJson('/api/admin/me')->assertUnauthorized()->assertJsonPath('code', 'session_replaced');
+        $this->withToken($second)->getJson('/api/admin/me')->assertUnauthorized();
+        $this->withToken($latest)->getJson('/api/admin/me')->assertOk();
+        $this->withServerVariables(['REMOTE_ADDR' => '127.0.0.2'])->getJson('/api/admin/me')->assertUnauthorized()->assertJsonPath('code', 'session_ip_changed');
+        $this->withServerVariables(['REMOTE_ADDR' => '127.0.0.1'])->getJson('/api/admin/me')->assertUnauthorized();
+        $this->assertDatabaseCount('personal_access_tokens', 0);
+        $this->assertDatabaseCount('vma_devices', 0);
+        foreach (['session_replaced', 'session_ip_changed'] as $reason) {
+            $this->assertDatabaseHas('vma_events', ['reason' => $reason, 'panel' => 'admin']);
+        }
+    }
+
     public function test_release_operations_are_cli_only_even_for_super_admin(): void
     {
         $token = $this->postJson('/api/admin/login', ['username' => 'cmsadmin', 'password' => 'test-super'])->assertOk()->json('token');
@@ -186,14 +233,15 @@ final class SuperAdminTest extends TestCase
         $this->withToken($token)->getJson($read)->assertForbidden();
         $this->postJson($edit, $data)->assertForbidden();
         $grant('manage.protection.admin.read');
-        $this->assertSame(['admin'], array_keys($this->getJson($read)->assertOk()->json('policies')));
+        $this->getJson($read)->assertForbidden();
         $this->postJson($edit, $data)->assertForbidden();
         $grant('manage.protection.admin.edit');
         $this->postJson($edit, ['panel_id' => 'merchant'] + $data)->assertForbidden();
         $this->postJson($edit, ['panel_id' => '*'] + $data)->assertForbidden();
-        $this->postJson($edit, $data)->assertOk()->assertJsonPath('revision', 1);
-        $this->postJson($edit, $data)->assertStatus(409);
+        $this->postJson($edit, $data)->assertForbidden();
         $this->getJson($base.'blacklist/read')->assertForbidden();
+        $this->withToken($root)->postJson($edit, $data)->assertOk()->assertJsonPath('revision', 1);
+        $this->postJson($edit, $data)->assertStatus(409);
         $this->assertDatabaseHas('vma_events', ['endpoint' => 'manage/protection/edit', 'status' => 200, 'permission' => 'admin.manage.protection.admin.edit']);
     }
 

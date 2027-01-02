@@ -40,7 +40,6 @@
     "manage_roles_grant": "配置权限",
     "manage_roles_menus": "配置菜单",
     "manage_users_assign": "分配角色",
-    "manage_users_invite": "邀请用户绑定邮箱",
     "manage_devices_revoke": "撤销成员会话",
     "manage_smtp_test": "发送测试邮件"
 }

@@ -164,12 +164,12 @@ final class Operation
             };
         }
         $detail = '';
-        if ($status === 'failed' && $t($row['reason']) !== $row['reason']) {
+        if (($status === 'failed' || $row['reason'] === 'session_replaced') && $t($row['reason']) !== $row['reason']) {
             $status = $row['reason'];
         }
         if ($status === 'success' && isset($data['after']) && is_array($data['after'])) {
             $fields = array_keys(array_filter($data['after'], fn ($value, $key) => ($data['before'][$key] ?? null) !== $value, ARRAY_FILTER_USE_BOTH));
-            $fields = array_intersect($fields, ['active', 'label', 'username', 'roles', 'permissions', 'menus', 'enabled', 'mode', 'require_totp', 'position', 'totp', 'page_size', 'columns', 'color', 'brand', 'logo_mode']);
+            $fields = array_intersect($fields, ['active', 'label', 'username', 'roles', 'permissions', 'menus', 'enabled', 'mode', 'require_totp', 'bind_ip', 'single_session', 'position', 'totp', 'page_size', 'columns', 'color', 'brand', 'logo_mode']);
             if ($fields) {
                 $parts = [];
                 foreach ($fields as $field) {

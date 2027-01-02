@@ -36,7 +36,6 @@ final class Catalog
             'security' => ['read', 'edit'], 'brand' => ['read', 'edit'], 'smtp' => ['read', 'edit', 'test'],
             'devices' => ['read', 'revoke'],
         ];
-        $operations['users'][] = 'invite';
         foreach (['users', 'roles', 'login', 'operation'] as $kind) {
             $operations[$kind][] = 'statistics';
             $operations[$kind][] = 'analysis';

@@ -112,6 +112,9 @@ final class PlatformConfiguration
 
             return $call;
         }
+        if ($resource === 'security' && $scope === 'google' && in_array($call->endpoint, ['manage/security/read', 'manage/security/edit'], true)) {
+            return $call;
+        }
         if ($resource === 'security' && ! ($panel['login_captcha'] ?? false)) {
             throw new Denied('missing_permission');
         }

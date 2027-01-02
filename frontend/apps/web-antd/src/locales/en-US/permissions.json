@@ -40,7 +40,6 @@
     "manage_roles_grant": "Assign permissions",
     "manage_roles_menus": "Assign menus",
     "manage_users_assign": "Assign roles",
-    "manage_users_invite": "Invite users to verify email",
     "manage_devices_revoke": "Revoke sessions",
     "manage_smtp_test": "Send test email"
 }

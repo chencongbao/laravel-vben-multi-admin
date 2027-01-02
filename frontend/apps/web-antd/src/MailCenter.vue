@@ -3,19 +3,17 @@ import { computed, onMounted, ref, watch } from 'vue';
 
 import { $t as tr } from '@vben/locales';
 
-import { Alert, Button, Input, InputPassword, Tabs, Tag } from 'ant-design-vue';
+import { Alert, Button, Input, InputPassword, Tag } from 'ant-design-vue';
 
 import SettingsActions from './components/settings/SettingsActions.vue';
 import SettingsField from './components/settings/SettingsField.vue';
+import SettingsPage from './components/settings/SettingsPage.vue';
+import SettingsSaveActions from './components/settings/SettingsSaveActions.vue';
 import { usePlatform } from './platform';
 import { me, permissions, username } from './session';
 const props = defineProps<{
-    label?: string;
     smtp?: boolean;
-    target?: number;
 }>();
-
-const emit = defineEmits<{ changed: [] }>();
 
 const { api } = usePlatform();
 
@@ -33,14 +31,14 @@ type Snapshot = {
     settings?: Config | null;
     version: string;
 };
-const other = computed(
-    () =>
-        props.target !== undefined &&
-        String(props.target) !== me.value?.account,
-);
 const can = (verb: string) =>
     permissions.value.includes(me.value?.panel + '.manage.smtp.' + verb);
 const base = props.smtp ? 'manage/smtp/' : 'manage/mailbox/';
+defineExpose({
+    get submitting() {
+        return busy.value;
+    },
+});
 const busy = ref(false);
 const error = ref('');
 const notice = ref('');
@@ -126,7 +124,6 @@ async function submit(action: 'edit' | 'send' | 'test' | 'verify') {
     else
         values = {
             email: email.value,
-            ...(other.value ? { id: props.target } : {}),
         };
     try {
         await api(base + action, {
@@ -146,14 +143,11 @@ async function submit(action: 'edit' | 'send' | 'test' | 'verify') {
         notice.value = {
             edit: tr('business.mailSettingsSaved'),
             test: tr('business.smtpAcceptedTheMessageCheckYour'),
-            send: other.value
-                ? tr('business.askTheUserToSignIn')
-                : tr('business.codeSentToTheMailServer'),
+            send: tr('business.codeSentToTheMailServer'),
             verify: tr('business.emailVerifiedForPasswordRecovery'),
         }[action];
 
         if (action === 'verify') email.value = '';
-        emit('changed');
     } catch (error_) {
         error.value = (error_ as Error).message;
     } finally {
@@ -165,32 +159,23 @@ async function submit(action: 'edit' | 'send' | 'test' | 'verify') {
 onMounted(load);
 </script>
 <template>
-    <header v-if="smtp" class="card-box mb-3 px-5 py-4">
-        <h2 class="text-lg font-semibold">{{ tr('business.smtpSettings') }}</h2>
-    </header>
-    <section class="card-box grid gap-4 p-5" :class="{ mail: smtp }">
-        <Tabs v-if="smtp" v-model:active-key="tab" class="min-w-0">
-            <Tabs.TabPane
-                key="basic"
-                :disabled="busy"
-                :tab="tr('business.smtpBasic')"
-            />
-            <Tabs.TabPane
-                v-if="can('test')"
-                key="test"
-                :disabled="busy"
-                :tab="tr('business.smtpTest')"
-            />
-        </Tabs>
-
+    <SettingsPage
+        v-model:active="tab"
+        :title="smtp ? tr('business.smtpSettings') : undefined"
+        :embedded="!smtp"
+        :busy="busy"
+        :tabs="
+            smtp
+                ? [
+                      { key: 'basic', label: tr('business.smtpBasic') },
+                      ...(can('test')
+                          ? [{ key: 'test', label: tr('business.smtpTest') }]
+                          : []),
+                  ]
+                : []
+        "
+    >
         <div v-if="!smtp" class="flex flex-wrap items-center gap-3">
-            <h2 class="text-lg font-semibold">
-                {{
-                    other
-                        ? tr('business.inviteToVerifyEmail') + label
-                        : tr('business.emailVerification')
-                }}
-            </h2>
             <Tag v-if="state" :color="state.enabled ? 'green' : 'default'">
                 {{
                     state.enabled
@@ -291,22 +276,16 @@ onMounted(load);
                             />
                         </SettingsField>
                     </fieldset>
-                    <SettingsActions v-if="can('edit')">
-                        <Button
-                            type="primary"
-                            html-type="submit"
-                            :disabled="busy || !dirty"
-                        >
-                            {{ tr('business.save') }}
-                        </Button>
-                        <Button :disabled="busy || !dirty" @click="reset">
-                            {{ tr('business.reset') }}
-                        </Button>
-                    </SettingsActions>
+                    <SettingsSaveActions
+                        v-if="can('edit')"
+                        :busy="busy"
+                        :dirty="dirty"
+                        @reset="reset"
+                    />
                 </form>
             </template>
             <template v-else-if="!smtp">
-                <p v-if="!other">
+                <p>
                     {{ tr('business.currentEmail') }}&#x3000;{{
                         state.email || tr('business.noEmailLinked')
                     }}
@@ -314,7 +293,7 @@ onMounted(load);
                         {{ tr('business.verified') }}
                     </Tag>
                 </p>
-                <p v-if="!other && state.pending">
+                <p v-if="state.pending">
                     {{ tr('business.pending') }}&#x3000;{{ state.pending
                     }}{{ tr('business.checkTheFullAddressBeforeEntering') }}
                 </p>
@@ -323,11 +302,7 @@ onMounted(load);
                 </p>
                 <div v-else class="grid gap-3">
                     <label>
-                        {{
-                            other
-                                ? tr('business.userEmail')
-                                : tr('business.newEmailAddress')
-                        }}
+                        {{ tr('business.newEmailAddress') }}
                         <Input
                             type="email"
                             v-model:value.trim="email"
@@ -344,7 +319,7 @@ onMounted(load);
                     >
                         {{ tr('business.sendCode') }}
                     </Button>
-                    <label v-if="!other && state.pending">
+                    <label v-if="state.pending">
                         {{ tr('business.emailVerificationCode') }}
                         <Input
                             v-model:value.trim="code"
@@ -355,7 +330,7 @@ onMounted(load);
                     </label>
                 </div>
             </template>
-            <template v-if="!smtp && !other && state.pending && state.enabled">
+            <template v-if="!smtp && state.pending && state.enabled">
                 <div class="grid gap-4 md:grid-cols-2">
                     <label>
                         {{ tr('business.signInPassword') }}
@@ -420,7 +395,7 @@ onMounted(load);
                 </SettingsActions>
             </div>
         </template>
-    </section>
+    </SettingsPage>
 </template>
 <style scoped>
 label {
@@ -429,31 +404,7 @@ label {
     min-width: 0;
 }
 
-section {
-    max-width: 960px;
-    margin-top: 12px;
-}
-
 fieldset {
     min-width: 0;
-}
-
-.mail {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 20px;
-    min-width: 0;
-    max-width: none;
-    padding: 0 22px 24px;
-    margin: 0;
-}
-
-.mail :deep(.ant-tabs-nav) {
-    margin-bottom: 0;
-}
-
-@media (max-width: 640px) {
-    .mail {
-        padding: 0 14px 18px;
-    }
 }
 </style>

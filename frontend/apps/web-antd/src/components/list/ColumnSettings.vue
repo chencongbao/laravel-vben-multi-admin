@@ -6,8 +6,8 @@ import { $t } from '@vben/locales';
 
 import { Alert, Button, Checkbox, InputNumber, message } from 'ant-design-vue';
 
-import Drawer from '../../PanelDrawer.vue';
 import { api } from '../../session';
+import AppModal from '../AppModal.vue';
 import {
     type Choice,
     columnHost,
@@ -148,8 +148,11 @@ defineExpose({ resize });
             }}
         </Button>
     </Teleport>
-    <Drawer
-        :busy="saving"
+    <AppModal
+        :footer="false"
+        size="default"
+        fullscreen
+        :loading="saving"
         :open="open"
         :title="$t('business.columns')"
         @close="open = false"
@@ -239,7 +242,7 @@ defineExpose({ resize });
                 {{ $t('business.save') }}
             </Button>
         </div>
-    </Drawer>
+    </AppModal>
 </template>
 <style scoped>
 .guide {

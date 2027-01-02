@@ -232,7 +232,9 @@ final class OperationsTest extends TestCase
         $this->assertSame('SMTP test email', $fake->messages[0]['subject']);
         $this->assertSame('check@example.test', $fake->messages[0]['to']);
         $email = 'person@example.test';
-        $this->save('mailbox/send', ['id' => 2, 'email' => $email], 403);
+        $this->save('mailbox/send', ['id' => 2, 'email' => $email], 422);
+        $this->assertCount(1, $fake->messages);
+        $this->assertNull($this->read('mailbox')['pending']);
         $this->save('mailbox/send', compact('email'));
         $this->assertSame('p***@example.test', $this->read('mailbox')['pending']);
         $this->assertNull($this->read('mailbox')['email']);
@@ -242,15 +244,23 @@ final class OperationsTest extends TestCase
         $this->save('mailbox/verify', $verify);
         $this->save('mailbox/verify', $verify, 422);
         $this->assertSame('p***@example.test', $this->read('users')['items'][0]['email']);
+        $this->save('mailbox/verify', ['id' => 2] + $verify, 422);
+        $email = 'replacement@example.test';
+        $this->save('mailbox/send', compact('email'));
+        $this->assertSame('p***@example.test', $this->read('mailbox')['email']);
+        preg_match('/[0-9]{8}/', $fake->messages[2]['body'], $replacement);
+        $this->save('mailbox/verify', ['email' => $email, 'code' => $replacement[0]] + $verify);
+        $this->assertSame('r***@example.test', $this->read('users')['items'][0]['email']);
+        $this->assertNull($this->read('mailbox')['pending']);
         $this->postJson('/api/console/password/request', compact('email'))->assertOk();
-        $this->assertCount(3, $fake->messages);
+        $this->assertCount(4, $fake->messages);
         $this->assertSame('Verify your email', $fake->messages[1]['subject']);
-        $this->assertStringContainsString('Reset your password', $fake->messages[2]['subject']);
-        $this->assertSame($email, $fake->messages[2]['to']);
-        preg_match('/[a-f0-9]{32}/', $fake->messages[2]['body'], $match);
+        $this->assertStringContainsString('Reset your password', $fake->messages[3]['subject']);
+        $this->assertSame($email, $fake->messages[3]['to']);
+        preg_match('/[a-f0-9]{32}/', $fake->messages[3]['body'], $match);
         $this->postJson('/api/console/password/reset', ['email' => $email, 'password' => 'new-password-test', 'password_confirmation' => 'new-password-test', 'code' => $match[0]])->assertOk();
         $logs = DB::table('vma_events')->get()->toJson();
-        foreach ([$email, 'sample-mail-secret', $m[0], $match[0], 'preview-only'] as $secret) {
+        foreach ([$email, $verify['email'], $replacement[0], 'sample-mail-secret', $m[0], $match[0], 'preview-only'] as $secret) {
             $this->assertStringNotContainsString($secret, $logs);
         }
     }

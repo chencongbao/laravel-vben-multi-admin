@@ -10,7 +10,9 @@ use Chencongbao\LaravelVbenMultiAdmin\Contracts\IdentityProvider;
 use Chencongbao\LaravelVbenMultiAdmin\Contracts\RecoveryDirectory;
 use Chencongbao\LaravelVbenMultiAdmin\Management\Denied;
 use Chencongbao\LaravelVbenMultiAdmin\Models;
+use Chencongbao\LaravelVbenMultiAdmin\Panel\SettingsScope;
 use Chencongbao\LaravelVbenMultiAdmin\Services\Auth\AccountTokens;
+use Chencongbao\LaravelVbenMultiAdmin\Services\Auth\LoginAllowlist;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Str;
@@ -29,6 +31,10 @@ final class Factors
             Models\Profile\Factor::query()->toBase()->insertOrIgnore(['principal' => $this->principal]);
         }
         $q = $this->query();
+        if (! $login) {
+            $q->select('*')->selectSub(Models\Settings\LoginPolicy::query()->select('content')
+                ->where('scope', SettingsScope::forPanel($panel['id'])), 'login_policy');
+        }
         $this->row = ($lock ? $q->lockForUpdate() : $q)->first() ?? throw new Denied('missing_factor_state', 401);
     }
 
@@ -49,7 +55,9 @@ final class Factors
 
     public function required(): bool
     {
-        return $this->panel['require_totp'];
+        $policy = json_decode($this->row->login_policy ?? '{}', true, 16, JSON_THROW_ON_ERROR);
+
+        return $this->panel['require_totp'] || ($policy['require_totp'] ?? false);
     }
 
     public function limited(): bool
@@ -103,18 +111,7 @@ final class Factors
             }
         }
         if ($endpoint === 'security/start') {
-            if ($this->enabled()) {
-                throw new Denied('already_bound', 409);
-            }
-            $google = new Google2FA;
-            $secret = $google->generateSecretKey(32);
-            $uri = $google->getQRCodeUrl(config('app.name', 'Vben').' '.$this->panel['id'], 'ID '.$this->user->getKey(), $secret);
-            $svg = (new Writer(new ImageRenderer(new RendererStyle(240), new SvgImageBackEnd)))->writeString($uri);
-            $challenge = (string) Str::uuid();
-            $this->query()->update(['pending' => Crypt::encryptString($secret), 'pending_token' => $token->getKey(),
-                'challenge' => $challenge, 'deadline' => now()->addMinutes(5)->timestamp]);
-
-            return ['qr' => 'data:image/svg+xml;base64,'.base64_encode($svg), 'challenge' => $challenge, 'expires_in' => 300];
+            return $this->begin((string) Str::uuid(), $token->getKey());
         }
         if ($endpoint === 'security/password') {
             if (! $identity instanceof RecoveryDirectory) {
@@ -141,6 +138,61 @@ final class Factors
         } else {
             throw new Denied('unknown_operation');
         }
+        $this->store($encrypted, $counter, $details);
+
+        return ['reauthenticate' => true];
+    }
+
+    public function requireBindingIp(?string $ip): void
+    {
+        $entries = $this->user->getAttribute('login_white_ip');
+        if (! $entries || ! LoginAllowlist::allows($entries, $ip)) {
+            throw new Denied('binding_ip_required', 403);
+        }
+    }
+
+    public function beginLogin(string $ticket): array
+    {
+        $result = $this->begin($this->challengeId($ticket), null);
+        unset($result['challenge']);
+
+        return $result + ['otp_challenge' => $ticket];
+    }
+
+    private function challengeId(string $ticket): string
+    {
+        return substr(hash('sha256', $this->panel['id'].':'.$ticket), 0, 36);
+    }
+
+    private function begin(string $challenge, ?int $tokenId): array
+    {
+        if ($this->enabled()) {
+            throw new Denied('already_bound', 409);
+        }
+        $google = new Google2FA;
+        $secret = $google->generateSecretKey(32);
+        $uri = $google->getQRCodeUrl(config('app.name', 'Vben').' '.$this->panel['id'], 'ID '.$this->user->getKey(), $secret);
+        $svg = (new Writer(new ImageRenderer(new RendererStyle(240), new SvgImageBackEnd)))->writeString($uri);
+
+        $this->query()->update(['pending' => Crypt::encryptString($secret), 'pending_token' => $tokenId,
+            'challenge' => $challenge, 'deadline' => now()->addMinutes(5)->timestamp]);
+
+        return ['qr' => 'data:image/svg+xml;base64,'.base64_encode($svg), 'challenge' => $challenge, 'expires_in' => 300];
+
+    }
+
+    public function confirmLogin(string $ticket, #[\SensitiveParameter] string $code, array &$details): void
+    {
+        if (! $this->limited() || ! $this->row->pending || $this->row->pending_token !== null ||
+            $this->row->challenge !== $this->challengeId($ticket) || $this->row->deadline <= now()->timestamp) {
+            throw new Denied('challenge_expired', 409);
+        }
+        $counter = $this->verify($this->row->pending, $code, 0, 401);
+        $this->store($this->row->pending, $counter, $details);
+    }
+
+    private function store(#[\SensitiveParameter] ?string $encrypted, int $counter, array &$details): void
+    {
         $details += ['before' => ['totp' => $this->enabled()], 'after' => ['totp' => $encrypted !== null]];
         $this->query()->update(['secret' => $encrypted, 'counter' => $counter, 'revision' => $this->revision() + 1,
             'pending' => null, 'pending_token' => null, 'deadline' => null, 'challenge' => null]);
@@ -148,6 +200,5 @@ final class Factors
         Models\Management\Device::query()->toBase()->whereIn('token_id', (clone $tokens)->select('id'))->delete();
         $details['revoked'] = $tokens->delete();
 
-        return ['reauthenticate' => true];
     }
 }

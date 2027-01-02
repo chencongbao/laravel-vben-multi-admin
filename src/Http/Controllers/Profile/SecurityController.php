@@ -47,6 +47,9 @@ final class SecurityController extends PanelController
         if ((! $modules['profile'] || ! $modules['google_auth']) && ! $factor->limited() && in_array($endpoint, ['security/start', 'security/confirm'], true)) {
             return [404, 'unregistered', null];
         }
+        if (in_array($endpoint, ['security/start', 'security/confirm'], true)) {
+            $factor->requireBindingIp($event['ip']);
+        }
         $event['permission'] = $id.'.self.'.$endpoint;
 
         return [200, 'ok', $factor->handle($endpoint, ProfileRequest::check($request, $endpoint), $session->token, $call->identity, $details)];

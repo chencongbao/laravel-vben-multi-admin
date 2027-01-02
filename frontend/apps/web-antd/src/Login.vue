@@ -43,26 +43,6 @@ const schema = computed(() => [
         },
         rules: z.string().min(1, $t('access.passwordHint')).max(512),
     },
-    ...(panel.login_captcha
-        ? []
-        : [
-              {
-                  component: 'VbenInput',
-                  formItemClass: 'pb-6',
-                  fieldName: 'otp',
-                  label: $t('access.otp'),
-                  componentProps: {
-                      placeholder: $t('access.otpOptional'),
-                      inputmode: 'numeric',
-                      autocomplete: 'one-time-code',
-                      maxlength: 6,
-                  },
-                  rules: z
-                      .string()
-                      .regex(/^(?:[0-9]{6})?$/, $t('access.otpHint'))
-                      .optional(),
-              },
-          ]),
 ]);
 async function submit(data: Record<string, string>) {
     if (pending.value) return;
@@ -77,18 +57,14 @@ async function submit(data: Record<string, string>) {
     password.value = data.password ?? '';
     otp.value = data.otp ?? '';
     const instance = form.value;
-    if (await login(proof, () => challenge.value!.ask('otp')))
+    if (await login(proof, (qr) => challenge.value!.ask('otp', '', qr)))
         instance?.saveRemembered(data.username ?? '');
-    await form.value
-        ?.getFormApi()
-        .setValues(
-            panel.login_captcha ? { password: '' } : { password: '', otp: '' },
-        );
+    await form.value?.getFormApi().setValues({ password: '' });
 }
 </script>
 <template>
     <div>
-        <LoginChallenge v-if="panel.login_captcha" ref="challenge" />
+        <LoginChallenge ref="challenge" />
         <AuthenticationLogin
             :key="activeLocale"
             ref="form"

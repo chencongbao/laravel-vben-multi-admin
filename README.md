@@ -8,7 +8,7 @@ Laravel 13 多后台基础包。PHP 8.5、Sanctum 4、可选 Vben 5.7 + Ant Desi
 
 - 通过宿主入口打开构建产物，直接打开 dist/index.html 缺少服务端注入的当前后台信息。静态服务需覆盖 css、js、jse 目录，深层页面交给当前后台入口处理。本地预览仅允许同源请求。
 - router.ts 根据当前后台的 menus、permissions 和双重认证状态注册页面。受限会话仅显示绑定页面。每次请求仍由服务端鉴权。浏览器使用按后台隔离的加密 HttpOnly、SameSite=Strict 会话 Cookie，标签页 sessionStorage 仅保存配对随机值，刷新时重新校验 me、menus、permissions 和原路径。生产部署必须使用 HTTPS 并正确配置可信代理。刷新不延长令牌有效期。权限变更时重建路由，退出后清除标签和访问状态。
-- DataGrid.vue 复用 Vben Vxe Grid，分页、筛选和字段投影留在服务端。PanelDrawer.vue 统一使用 Vben 抽屉。登录和系统设置使用 Vben Form，业务编辑保留 Ant Design Vue 控件和原有提交白名单。
+- DataGrid.vue 复用 Vben Vxe Grid，分页、筛选和字段投影留在服务端。components/AppModal.vue 统一业务弹窗与表单。登录和系统设置使用 Vben Form，业务编辑保留 Ant Design Vue 控件和原有提交白名单。
 - 自定义工作台放在 panels/<id>/Workspace.vue，目录名对应 panel.php 的 id。未配置时使用通用工作台。默认关闭通知入口，不启用第三方登录。
 
 ## Artisan 构建与版本发布
@@ -172,11 +172,11 @@ unset VMA_PREVIEW_PASSWORD
 
 ## SMTP 邮件服务与已验证邮箱
 
-应用 000006 迁移并实现 BoundEmailDirectory。已存在的后台需要宿主明确授予带后台前缀的 manage.smtp.read、manage.smtp.edit、manage.smtp.test，均要求 manage.settings.read。用户邀请需要 manage.users.read 与 manage.users.invite。仅本机预览的初始受保护角色由预览入口补齐权限。生产环境通过宿主审核流程授权。
+应用 000006 迁移并实现 BoundEmailDirectory。已存在的后台需要宿主明确授予带后台前缀的 manage.smtp.read、manage.smtp.edit、manage.smtp.test，均要求 manage.settings.read。邮箱绑定和换绑仅限账号本人。仅本机预览的初始受保护角色由预览入口补齐权限。生产环境通过宿主审核流程授权。
 
 1. 系统设置 → SMTP 邮件服务。输入公网域名、TLS 465 或 STARTTLS 587、账号、授权码、发件人和变更原因。确认当前登录密码，已绑定 Google 验证器的用户还需新动态码。配置按后台和主体加密保存，切换服务器、端口或账号必须重新填写授权码。
 2. 可先关闭服务保存配置，填写测试收件邮箱，发送测试邮件。SMTP 接受后仍需检查收件箱。确认收到后再启用。禁用已配置的 SMTP 会停止该主体发送绑定与找回邮件。没有配置时，原有密码找回仍可使用宿主已配置的真实邮件服务。
-3. 用户管理 → 邮箱绑定。本人可绑定或换绑。管理员只能邀请同主体普通成员首次绑定。收件人本人登录后在双重认证页面核对并输入完整邮箱、8 位验证码、当前密码及已启用的动态验证码。验证码有效期 10 分钟，重新发送后旧码失效。未确认前原邮箱仍然有效。
+3. 头像 → 邮箱绑定。本人可绑定或换绑。登录后在弹窗中核对并输入完整邮箱、8 位验证码、当前密码及已启用的动态验证码。验证码有效期 10 分钟，重新发送后旧码失效。未确认前原邮箱仍然有效。
 4. 同一后台的已验证邮箱唯一，用户列表仅展示掩码。找回密码按绑定后台、账号和主体复核。邮箱或 SMTP 凭据不能写入日志。保护 APP_KEY 并备份，变更密钥前安排密文重加密和邮箱检索摘要重建。定期运行 multi-admin:prune-security。
 
 仅允许可解析为公网 IPv4 的邮件服务器，连接时验证证书和主机名。部署环境应限制出站连接，禁止在代理、监控和调试工具记录请求正文或邮件内容。回退时先禁用服务，恢复对应后端及前端版本并保留两张表，避免丢失已验证邮箱。
@@ -185,7 +185,7 @@ unset VMA_PREVIEW_PASSWORD
 
 从右上角头像菜单进入个人中心。强制绑定 Google 双重认证时仅开放认证设置。个人设备接口 profile/devices 和 profile/devices/revoke 始终限制为当前后台、主体和本人，成员设备管理另需对应权限。
 
-修改密码依赖 RecoveryDirectory，需校验当前密码和已启用的动态验证码。新密码为 14 至 64 位可打印 ASCII 字符（不含空格）。修改后保留 Google 绑定，撤销该账号所有多后台会话。邮箱绑定及换绑依赖 BoundEmailDirectory 和当前主体已启用的 SMTP，验证成功后新邮箱才生效。用户管理可向符合权限的成员发送邀请，由本人在个人中心验证。
+修改密码依赖 RecoveryDirectory，需校验当前密码和已启用的动态验证码。新密码为 14 至 64 位可打印 ASCII 字符（不含空格）。修改后保留 Google 绑定，撤销该账号所有多后台会话。邮箱绑定及换绑依赖 BoundEmailDirectory 和当前主体已启用的 SMTP，验证成功后新邮箱才生效。用户管理只显示脱敏邮箱和验证状态。
 
 ## 品牌设置
 

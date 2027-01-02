@@ -17,6 +17,7 @@ import {
     TreeSelect,
 } from 'ant-design-vue';
 
+import AppModal from './components/AppModal.vue';
 import {
     BatchActions,
     exportCurrentPage,
@@ -30,12 +31,10 @@ import { accessDenied } from './components/list/latestRead';
 import RecordId from './components/list/RecordId.vue';
 import { useStatistics } from './components/list/statistics';
 import { useListRead } from './components/list/useListRead';
-import MailCenter from './MailCenter.vue';
 import { managementColumns } from './management/columns';
 import EditorFields from './management/EditorFields.vue';
 import { useCatalog } from './management/useCatalog';
-import Drawer from './PanelDrawer.vue';
-import { locked, me } from './session';
+import { locked } from './session';
 
 const props = defineProps<{
     api: PanelApi;
@@ -111,7 +110,6 @@ const can = (verb: string) =>
         props.panel + '.manage.' + props.resource + '.' + verb,
     );
 const enabled = computed(() => !!list.value && !loading.value && !saving.value);
-const mailbox = ref<Item>();
 const nameLabel = computed(() =>
     props.resource === 'users'
         ? $t('business.displayName')
@@ -176,7 +174,7 @@ function dropMenu(info: {
     position.value = next;
     reordered.value = ids;
 }
-function drawerPopup(node: HTMLElement) {
+function modalPopup(node: HTMLElement) {
     return node.closest('form') ?? node.parentElement ?? node;
 }
 function changePanel(value: unknown) {
@@ -388,23 +386,13 @@ function rowActions(row: Item): TableAction[] {
     if (row.ip_only && can('edit')) add('edit', 'loginWhiteIp', 'actionIp');
     else if (row.editable) {
         if (can('edit')) add('edit', 'edit');
-        if (props.resource === 'users') {
-            if (can('assign') && row.active && list.value?.choices?.length)
-                add('assign', 'assignRoles', 'actionAssign');
-            if (
-                String(row.id) !== me.value?.account &&
-                row.active &&
-                !row.email &&
-                can('invite')
-            )
-                result.push({
-                    key: 'invite',
-                    label: $t('business.invite'),
-                    onClick: () => {
-                        mailbox.value = row;
-                    },
-                });
-        }
+        if (
+            props.resource === 'users' &&
+            can('assign') &&
+            row.active &&
+            list.value?.choices?.length
+        )
+            add('assign', 'assignRoles', 'actionAssign');
         if (props.resource === 'roles') {
             if (can('grant') && list.value?.choices)
                 add('grant', 'assignPermissions', 'actionGrant');
@@ -533,12 +521,7 @@ const listKey = computed(() =>
         :total="count"
         :busy="loading || saving"
         :paused="
-            batchKeys.length > 0 ||
-            locked ||
-            blocked ||
-            !!op ||
-            !!mailbox ||
-            !!reordered
+            batchKeys.length > 0 || locked || blocked || !!op || !!reordered
         "
         :failed="!!error"
         :reload="load"
@@ -554,7 +537,7 @@ const listKey = computed(() =>
                 v-model:selected-keys="batchKeys"
                 :available="available"
                 :actions="batchActions"
-                :disabled="!enabled || locked || blocked || !!op || !!mailbox"
+                :disabled="!enabled || locked || blocked || !!op"
                 @run="runBatch"
             />
             <div
@@ -754,7 +737,7 @@ const listKey = computed(() =>
                     <span>
                         {{ r.email || r.pending || $t('business.unlinked') }}
                     </span>
-                    <Tag v-if="r.pending" color="orange">
+                    <Tag v-if="!r.email && r.pending" color="orange">
                         {{ $t('business.pending') }}
                     </Tag>
                     <Tag v-else-if="r.email" color="green">
@@ -781,20 +764,11 @@ const listKey = computed(() =>
             </template>
         </ListTable>
     </ListPage>
-    <Drawer
-        :open="!!mailbox"
-        :title="$t('business.manageEmail')"
-        @close="mailbox = undefined"
-    >
-        <MailCenter
-            v-if="mailbox"
-            :target="Number(mailbox.id)"
-            :label="mailbox.label"
-            @changed="load()"
-        />
-    </Drawer>
-    <Drawer
-        :busy="saving"
+    <AppModal
+        :footer="false"
+        size="medium"
+        fullscreen
+        :loading="saving"
         :open="!!op"
         :title="editing?.ip_only ? $t('business.loginWhiteIp') : action"
         @close="close"
@@ -835,7 +809,7 @@ const listKey = computed(() =>
                     }}
                     <TreeSelect
                         v-if="op === 'menus' || op === 'grant'"
-                        :get-popup-container="drawerPopup"
+                        :get-popup-container="modalPopup"
                         v-model:value="selection"
                         :tree-data="bindingTree"
                         tree-checkable
@@ -845,7 +819,7 @@ const listKey = computed(() =>
                     />
                     <Select
                         v-else
-                        :get-popup-container="drawerPopup"
+                        :get-popup-container="modalPopup"
                         v-model:value="selection"
                         mode="multiple"
                         :options="
@@ -906,7 +880,7 @@ const listKey = computed(() =>
                 {{ $t('business.cancel') }}
             </Button>
         </form>
-    </Drawer>
+    </AppModal>
 </template>
 <style scoped>
 aside p {

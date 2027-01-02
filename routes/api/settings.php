@@ -8,7 +8,7 @@ use Chencongbao\LaravelVbenMultiAdmin\Http\Controllers\Settings\SmtpController;
 return static function (array $panel): array {
     $paths = [];
     if (($panel['management'] ?? false) === true) {
-        if ($panel['login_captcha'] ?? false) {
+        if ($panel['id'] === 'admin' || ($panel['login_captcha'] ?? false)) {
             $paths += [
                 'manage/security/read' => ['GET', CaptchaSettingsController::class, 'show'],
                 'manage/security/edit' => ['POST', CaptchaSettingsController::class, 'update'],

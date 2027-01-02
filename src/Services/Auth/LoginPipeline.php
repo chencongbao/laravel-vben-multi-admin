@@ -133,7 +133,13 @@ final readonly class LoginPipeline
         $superAdmin = $event['account'] === '1' && Catalog::isSuperAdmin($panel, $subject, $user);
         $details['super_admin'] = $superAdmin;
         $abilities = ['panel:'.$id, 'subject:'.hash('sha256', $subject)];
-        if (($panel['login_captcha'] ?? false) && $factor->enabled() && ! isset($input['otp'])) {
+        if ($factor->limited()) {
+            $factor->requireBindingIp($event['ip']);
+            if (! isset($input['otp'])) {
+                return [200, 'otp_required', $factor->beginLogin(LoginCaptcha::continueWithOtp($request, $id, 300))];
+            }
+        }
+        if (($panel['login_captcha'] || $request->headers->has('X-VMA-Session')) && $factor->enabled() && ! isset($input['otp'])) {
             return [200, 'otp_required', ['otp_challenge' => LoginCaptcha::continueWithOtp($request, $id)]];
         }
         $ttl = (int) config('laravel-vben-multi-admin.token_minutes');
@@ -141,15 +147,20 @@ final readonly class LoginPipeline
             return [503, 'invalid_ttl', null];
         }
         try {
-            $factor->login($input['otp'] ?? null);
+            if ($factor->limited()) {
+                $factor->confirmLogin($input['captcha_token'] ?? '', $input['otp'], $details);
+                $factor = new Factors($user, $panel, false, true);
+                $details['totp'] = true;
+            } else {
+                $factor->login($input['otp'] ?? null);
+            }
         } catch (Denied $e) {
             $details['target_account'] = $event['account'];
             unset($event['account']);
             throw $e;
         }
         if ($factor->limited()) {
-            $ttl = min($ttl, 10);
-            $abilities[] = 'enroll-only';
+            throw new Denied('factor_required');
         }
         $attempt->factor = $factor;
         $attempt->ttl = $ttl;
@@ -178,10 +189,11 @@ final readonly class LoginPipeline
         }
         $issued = $user->createToken('multi-admin:'.$id, $abilities, now()->addMinutes($ttl));
 
+        SessionProtection::replaceOthers($user, $issued->accessToken, $scope, $event, $details);
         $device = new Devices($scope, $event['account'], $issued->accessToken);
         $details['session'] = $device->register($request, $factor->revision());
 
-        return [200, $factor->limited() ? 'enrollment_only' : 'signed_in', ['token' => $issued->plainTextToken, 'enrollment_required' => $factor->limited()]];
+        return [200, 'signed_in', ['token' => $issued->plainTextToken, 'enrollment_required' => $factor->limited()]];
 
     }
 }

@@ -2,7 +2,6 @@
 
 namespace Chencongbao\LaravelVbenMultiAdmin\Services\Profile;
 
-use Chencongbao\LaravelVbenMultiAdmin\Contracts\AccountDirectory;
 use Chencongbao\LaravelVbenMultiAdmin\Contracts\BoundEmailDirectory;
 use Chencongbao\LaravelVbenMultiAdmin\Contracts\IdentityProvider;
 use Chencongbao\LaravelVbenMultiAdmin\Contracts\PanelUserDirectory;
@@ -61,7 +60,6 @@ final class MailCenter
     {
         [, $resource,$action] = explode('/', $endpoint);
         $scope = Catalog::scope($ctx->panel, $ctx->subject);
-        $can = fn ($key) => in_array($ctx->panel.'.manage.'.$key, $ctx->permissions, true);
         $event['permission'] = $ctx->panel.'.self.mailbox.'.$action;
         if (! $identity instanceof BoundEmailDirectory) {
             throw new Denied('mailbox_unavailable', 503);
@@ -77,18 +75,8 @@ final class MailCenter
         if (! hash_equals($version, $data['version'])) {
             throw new Denied('stale_form', 409);
         }
-        $account = (string) ($data['id'] ?? $ctx->account);
+        $account = $ctx->account;
         $details += ['target' => $account, 'reason' => $data['reason']];
-        if ($account !== $ctx->account) {
-            $event['permission'] = $ctx->panel.'.manage.users.invite';
-            if ($action !== 'send' || ! $can('users.read') || ! $can('users.invite') || ! $identity instanceof AccountDirectory) {
-                throw new Denied('missing_permission');
-            }
-            $target = $identity->members($ctx)->whereKey($account)->lockForUpdate()->first();
-            if (! $target || ! $target->getAttribute('active') || $target->getAttribute('protected')) {
-                throw new Denied('unavailable_member');
-            }
-        }
         if ($action === 'verify') {
             MailGuard::reauthenticate($scope, $ctx, $factor, $identity, $data);
         }
@@ -121,9 +109,6 @@ final class MailCenter
             Models\Profile\Mailbox::query()->toBase()->where($key)->update(['lookup' => $lookup, 'verified' => $row->pending, 'verified_at' => now()->utc(), 'pending' => null, 'expires' => null, 'digest' => null]);
         } else {
             MailGuard::throttle($scope, $ctx, $data['email']);
-            if ($row?->verified && $account !== $ctx->account) {
-                throw new Denied('owner_only');
-            }
             $code = (string) random_int(10000000, 99999999);
             Models\Profile\Mailbox::query()->toBase()->updateOrInsert($key, ['pending' => Crypt::encryptString($data['email']), 'expires' => now()->addMinutes(10)->timestamp, 'digest' => self::lookup($scope, $account.':'.$code)]);
             $title = Messages::get('verifyTitle');

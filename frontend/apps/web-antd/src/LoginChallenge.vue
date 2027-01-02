@@ -3,9 +3,9 @@ import { nextTick, onBeforeUnmount, ref } from 'vue';
 
 import { $t, $te } from '@vben/locales';
 
-import { Button, Input, Modal } from 'ant-design-vue';
+import { Button, Input } from 'ant-design-vue';
 
-import PanelTitle from './components/PanelTitle.vue';
+import AppModal from './components/AppModal.vue';
 import { activeLocale } from './languages';
 import { panel } from './panel';
 import { usePlatform } from './platform';
@@ -31,6 +31,7 @@ const client = window as Window & { enhancedCaptcha?: Renderer };
 const root = panel.api_prefix + '/captcha/';
 const box = ref<HTMLElement>();
 const busy = ref(false);
+const qr = ref('');
 const code = ref('');
 const message = ref('');
 const step = ref<'' | 'captcha' | 'otp'>('');
@@ -66,6 +67,7 @@ function finish(value = '') {
     active = undefined;
     const done = resolve;
     resolve = undefined;
+    qr.value = '';
     step.value = '';
     message.value = code.value = '';
     done?.(value);
@@ -179,9 +181,10 @@ async function refresh() {
         if (current === generation) busy.value = false;
     }
 }
-function ask(mode: 'captcha' | 'otp', type = ''): Promise<string> {
+function ask(mode: 'captcha' | 'otp', type = '', image = ''): Promise<string> {
     if (resolve) return Promise.resolve('');
     return new Promise((done) => {
+        qr.value = image;
         preview = type;
         resolve = done;
         step.value = mode === 'captcha' && !preview ? '' : mode;
@@ -196,24 +199,16 @@ function ask(mode: 'captcha' | 'otp', type = ''): Promise<string> {
 defineExpose({ ask });
 </script>
 <template>
-    <Modal
-        :closable="false"
+    <AppModal
         :open="!!step"
-        :footer="null"
-        :width="370"
-        centered
-        :mask-closable="false"
-        @cancel="finish()"
+        size="small"
+        :width="374"
+        :footer="false"
+        :title="
+            step === 'otp' ? $t('access.google') : $t('access.verification')
+        "
+        @close="finish()"
     >
-        <template #title>
-            <PanelTitle @close="finish()">
-                {{
-                    step === 'otp'
-                        ? $t('access.google')
-                        : $t('access.verification')
-                }}
-            </PanelTitle>
-        </template>
         <div v-if="step === 'captcha'" class="pt-2">
             <div class="challenge" ref="box"></div>
             <div class="mt-3 flex items-center justify-between gap-3">
@@ -230,6 +225,18 @@ defineExpose({ ask });
             class="grid gap-4 pt-3"
             @submit.prevent="/^[0-9]{6}$/.test(code) && finish(code)"
         >
+            <template v-if="qr">
+                <p class="text-sm text-muted-foreground">
+                    {{ $t('business.scanLogin') }}
+                </p>
+                <img
+                    :src="qr"
+                    class="mx-auto max-w-full rounded bg-white"
+                    width="240"
+                    height="240"
+                    :alt="$t('business.googleAuthenticatorQRCode')"
+                />
+            </template>
             <label for="login-otp">{{ $t('access.timedCode') }}</label>
             <Input
                 id="login-otp"
@@ -244,10 +251,10 @@ defineExpose({ ask });
                 type="primary"
                 :disabled="!/^\d{6}$/.test(code)"
             >
-                {{ $t('access.signIn') }}
+                {{ qr ? $t('business.bindLogin') : $t('access.signIn') }}
             </Button>
         </form>
-    </Modal>
+    </AppModal>
 </template>
 <style scoped>
 .challenge {

@@ -50,6 +50,8 @@ final class SettingsRequest extends EndpointRequest
             'username' => ['required', 'string', 'max:254', 'regex:/^[^\pC]+$/uD'], 'secret' => ['sometimes', 'required', 'string', 'max:512', 'regex:/^[^\pC]+$/uD'], 'from' => 'required|string|max:254|email:rfc', 'name' => ['required', 'string', 'max:64', 'regex:/^[\pL\pN _.-]+$/uD'], 'enabled' => 'sometimes|boolean:strict'],
         'manage/smtp/test' => self::MAIL_WRITE + self::EMAIL,
         'manage/protection/read' => [],
-        'manage/protection/edit' => ['panel_id' => 'required|string|max:48', 'enabled' => 'required|boolean:strict', 'allowlist_exempt' => 'sometimes|boolean:strict', 'threshold' => 'required|integer:strict|min:2|max:100', 'minutes' => 'required|integer:strict|min:1|max:1440', 'durations' => 'required|array|list|size:3', 'durations.*' => 'integer:strict|min:0|max:525600', 'revision' => 'required|integer:strict|min:0', 'reason' => 'sometimes|required|string|max:160'],
+        'manage/protection/edit' => [
+            'require_totp' => 'required_with:policy_version|boolean:strict', 'policy_version' => 'required_with:require_totp|string|max:64',
+            'bind_ip' => 'sometimes|boolean:strict', 'single_session' => 'sometimes|boolean:strict', 'panel_id' => 'required|string|max:48', 'enabled' => 'required|boolean:strict', 'allowlist_exempt' => 'sometimes|boolean:strict', 'threshold' => 'required|integer:strict|min:2|max:100', 'minutes' => 'required|integer:strict|min:1|max:1440', 'durations' => 'required|array|list|size:3', 'durations.*' => 'integer:strict|min:0|max:525600', 'revision' => 'required|integer:strict|min:0', 'reason' => 'sometimes|required|string|max:160'],
     ];
 }

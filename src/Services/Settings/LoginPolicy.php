@@ -42,20 +42,33 @@ final class LoginPolicy
         return ['version' => $row->version ?? 'initial'] + $policy;
     }
 
-    public static function handle(Request $r, array $p, Context $ctx, Factors $factor, IdentityProvider $identity, string $endpoint, array &$event, array &$details, bool $canConfigureCaptcha = false): array
+    public static function setRequired(string $id, bool $required, string $version): void
+    {
+        $scope = self::scope($id);
+        $query = Models\Settings\LoginPolicy::query()->toBase()->where('scope', $scope);
+        $row = $query->lockForUpdate()->first();
+        if (($row->version ?? 'initial') !== $version) {
+            throw new Denied('stale_policy', 409);
+        }
+        $content = $row ? json_decode($row->content, true, 16, JSON_THROW_ON_ERROR) : self::DEFAULTS;
+        $content['require_totp'] = $required;
+        $query->updateOrInsert(['scope' => $scope], ['version' => (string) Str::uuid(), 'content' => json_encode($content, JSON_THROW_ON_ERROR)]);
+    }
+
+    public static function handle(Request $r, array $p, Context $ctx, Factors $factor, IdentityProvider $identity, string $endpoint, array &$event, array &$details, bool $google = false): array
     {
         $edit = $endpoint === 'manage/security/edit';
         $prefix = $ctx->panel.'.manage.';
         $event['permission'] = $prefix.'security.'.($edit ? 'edit' : 'read');
-        if (array_diff([$event['permission'], $prefix.'security.read', $prefix.'settings.read'], $ctx->permissions) || ($p['security_subject'] ?? $p['super_admin_subject'] ?? null) !== $ctx->subject) {
+        if (array_diff([$event['permission'], $prefix.'security.read', $prefix.'settings.read'], $ctx->permissions) || ((! $google || $p['id'] === 'admin') && ($p['security_subject'] ?? $p['super_admin_subject'] ?? null) !== $ctx->subject)) {
             throw new Denied('missing_permission');
         }
         if (strlen($r->getContent()) > 131072) {
             throw new Denied('invalid_size', 422);
         }
         $captchaOnly = $edit && ! array_key_exists('require_totp', $r->json()->all());
-        if ($captchaOnly && ! $canConfigureCaptcha) {
-            throw new Denied('missing_permission');
+        if ($google && $edit && ($captchaOnly || array_key_exists('enabled', $r->json()->all()))) {
+            throw new Denied('invalid_fields', 422);
         }
         $totpOnly = $edit && ! $captchaOnly && ! array_key_exists('enabled', $r->json()->all());
         $rules = $captchaOnly ? 'manage/security/captcha-only' : $endpoint;
@@ -63,7 +76,7 @@ final class LoginPolicy
         $current = self::read($p);
         $meta = ['available' => self::available($p), 'mandatory' => $p['require_totp']];
         if ($endpoint === 'manage/security/read') {
-            return $current + $meta;
+            return $google ? self::googleState($current, $meta) : $current + $meta;
         }
         if ($totpOnly) {
             $input += $current;
@@ -73,16 +86,6 @@ final class LoginPolicy
         }
         if ($edit) {
             $input['trigger'] ??= $current['trigger'];
-        }
-        if (! $canConfigureCaptcha) {
-            if (! $edit) {
-                throw new Denied('missing_permission');
-            }
-            foreach (array_keys(self::DEFAULTS) as $field) {
-                if ($field !== 'require_totp' && $current[$field] !== $input[$field]) {
-                    throw new Denied('missing_permission');
-                }
-            }
         }
         if (! $edit) {
             if (! RateLimiter::attempt('vma:preview:'.$ctx->panel.':'.$ctx->account, 60, fn () => true, 60)) {
@@ -108,13 +111,18 @@ final class LoginPolicy
         }
         $content = array_intersect_key($input, self::DEFAULTS);
         $version = (string) Str::uuid();
-        Models\Settings\LoginPolicy::query()->toBase()->updateOrInsert(['scope' => self::scope($ctx->panel)], ['version' => $version, 'content' => json_encode($content, JSON_THROW_ON_ERROR)]);
+        Models\Settings\LoginPolicy::query()->toBase()->updateOrInsert(['scope' => self::scope($p['id'])], ['version' => $version, 'content' => json_encode($content, JSON_THROW_ON_ERROR)]);
         $details['before'] = $current;
         $details['after'] = ['version' => $version] + $content;
         if (! $captchaOnly && ! $totpOnly) {
             $details['reason'] = $input['reason'];
         }
 
-        return $details['after'] + $meta;
+        return $google ? self::googleState($details['after'], $meta) : $details['after'] + $meta;
+    }
+
+    private static function googleState(array $state, array $meta): array
+    {
+        return ['version' => $state['version'], 'require_totp' => $state['require_totp'], 'mandatory' => $meta['mandatory']];
     }
 }

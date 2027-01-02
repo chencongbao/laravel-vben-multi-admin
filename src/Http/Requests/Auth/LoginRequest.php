@@ -22,6 +22,9 @@ final class LoginRequest extends FormRequest
             }
         }
         $rules += $extra;
+        if (! $captcha && $request->json('otp') !== null) {
+            $rules['captcha_token'] = ['sometimes', 'string', 'regex:/^[a-f0-9]{64}$/D'];
+        }
         if ($captcha) {
             $rules['captcha_token'] = 'sometimes|string|max:128';
         }

@@ -8,6 +8,9 @@ return [
     'logLogin' => ':name Login Logs',
     'logOperation' => ':name Operation Logs',
 
+    'session_ip_changed' => 'Your IP address changed. Please sign in again.',
+    'session_replaced' => 'Your account signed in elsewhere. Please sign in again.',
+    'binding_ip_required' => 'Add your current IP to the login allowlist before binding.',
     'self_block' => 'You cannot block your current IP address.',
     'already_blocked' => 'This IP address is already blocked.',
     'unauthorized' => 'Sign in again',

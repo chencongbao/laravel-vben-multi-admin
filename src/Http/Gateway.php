@@ -43,7 +43,7 @@ final class Gateway
         $cookie = null;
         try {
             $this->security->check($request, $panel, $event, $details);
-            [$status,$data] = DB::transaction(function () use ($panel, $request, $endpoint, $handler, &$event, &$details, $audit, $browser, &$cookie, $start) {
+            [$status,$data,$reason] = DB::transaction(function () use ($panel, $request, $endpoint, $handler, &$event, &$details, $audit, $browser, &$cookie, $start) {
                 // Lock before the first consistent read, so a queued writer sees the latest grants.
                 if ((str_starts_with($endpoint, 'manage/') || str_starts_with($endpoint, 'business/')) && $request->isMethod('post')) {
                     Catalog::lock(hash('sha256', 'write:'.$panel['id']));
@@ -53,6 +53,12 @@ final class Gateway
                     }
                 }
                 [$status,$reason,$data] = $this->dispatch($request, $panel, $endpoint, $handler, $event, $details);
+                // Commit the device revocation before returning the authentication failure.
+                if ($status === 401 && $reason === 'session_ip_changed') {
+                    $audit($status, $reason);
+
+                    return [$status, null, $reason];
+                }
                 if ($status !== 200) {
                     throw new Denied($reason, $status);
                 }
@@ -69,7 +75,7 @@ final class Gateway
                 $audit(200, $reason);
                 CaptchaTrigger::record($event, $request->attributes->get('vma.policy'), $reason);
 
-                return [200, $data];
+                return [200, $data, $reason];
             });
             if (in_array($endpoint, ['manage/mailbox/send', 'manage/smtp/test'], true) && ($data['delivery'] ?? null) instanceof Closure) {
                 $delivery = $data['delivery'];
@@ -104,6 +110,14 @@ final class Gateway
 
         if ($status !== 200) {
             $data = ['message' => Messages::error($status), 'trace' => $trace];
+            if ($status === 401 && in_array($reason ?? '', ['session_ip_changed', 'session_replaced'], true)) {
+                $data['code'] = $reason;
+                $data['message'] = Messages::get($reason);
+            }
+            if ($status === 403 && $reason === 'binding_ip_required') {
+                $data['code'] = $reason;
+                $data['message'] = Messages::get($reason);
+            }
             if ($endpoint === 'blacklist/block' && (
                 ($status === 422 && $reason === 'self_block') ||
                 ($status === 409 && $reason === 'already_blocked')

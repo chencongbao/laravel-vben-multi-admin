@@ -7,7 +7,7 @@ import { $t } from '@vben/locales';
 
 import { Alert, Button, Checkbox, Select } from 'ant-design-vue';
 
-import Drawer from '../../PanelDrawer.vue';
+import AppModal from '../AppModal.vue';
 const props = defineProps<{
     detail: boolean;
     layout: ReturnType<typeof useStatisticsLayout>;
@@ -31,9 +31,12 @@ const {
 const t = (key: string) => $t('business.stats_' + key);
 </script>
 <template>
-    <Drawer
+    <AppModal
+        :footer="false"
+        size="default"
+        fullscreen
         :open="open"
-        :busy="saving"
+        :loading="saving"
         :title="t(detail ? 'detailSettings' : 'summarySettings')"
         @close="open = false"
     >
@@ -116,7 +119,7 @@ const t = (key: string) => $t('business.stats_' + key);
                 </Button>
             </div>
         </div>
-    </Drawer>
+    </AppModal>
 </template>
 <style scoped>
 .prefs {

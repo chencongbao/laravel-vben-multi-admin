@@ -39,7 +39,6 @@ import {
     permissions,
 } from './session';
 const entry = base + '/login';
-export const profilePath = base + '/_/profile';
 export const home = ref(entry);
 export const router = createRouter({
     history: createWebHistory(),
@@ -95,7 +94,7 @@ const icons: Record<string, Component> = {
     permissions: SquareCheckBig,
     menus: Menu,
     settings: Settings,
-    profile: LockKeyhole,
+    enrollment: LockKeyhole,
     devices: PanelLeft,
     login: MailCheck,
     operation: List,
@@ -145,7 +144,8 @@ export async function activate(refresh = false, target?: string) {
         routes.push({
             path,
             name,
-            component: id === 'profile' ? () => import('./Profile.vue') : view,
+            component:
+                id === 'enrollment' ? () => import('./Enrollment.vue') : view,
             meta: {
                 title,
                 icon,
@@ -173,8 +173,12 @@ export async function activate(refresh = false, target?: string) {
         }
         if (nav.length === 0) nav.push(leaf(base + '/home', 'menu.home'));
     }
-    if (limited.value || panel.modules?.profile !== false)
-        leaf(profilePath, 'menu.profile', 'profile');
+    if (limited.value)
+        leaf(
+            base + '/_/enrollment',
+            'business.googleTwoFactorAuthentication',
+            'enrollment',
+        );
     function group(
         id: string,
         name: string,
@@ -296,6 +300,20 @@ export async function activate(refresh = false, target?: string) {
                                 groupPath + '/captcha',
                                 'business.behaviorCaptcha',
                                 'captcha',
+                                undefined,
+                                undefined,
+                                'admin',
+                            ),
+                        );
+                    }
+                    if (
+                        permissions.value.includes('admin.manage.security.read')
+                    ) {
+                        children.push(
+                            leaf(
+                                groupPath + '/security',
+                                'business.securityCenter',
+                                'securityCenter',
                                 undefined,
                                 undefined,
                                 'admin',

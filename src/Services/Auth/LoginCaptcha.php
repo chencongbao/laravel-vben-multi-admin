@@ -52,7 +52,7 @@ class LoginCaptcha
         $config['ttl'] = $policy['ttl'];
         $config['proof_ttl'] = $policy['proof_ttl'];
         $config['risk'] = [
-            'namespace' => self::scope($p['id'], $policy, $purpose).':',
+            'namespace' => self::riskNamespace(self::scope($p['id'], $policy, $purpose)),
             'mode' => $purpose === 'login' && $policy['risk'] ? 'enforce' : 'off',
             'step_up_after' => max(1, intdiv($policy['failures'], 2)),
             'block_after' => $policy['failures'], 'block_seconds' => $policy['minutes'] * 60,
@@ -69,6 +69,12 @@ class LoginCaptcha
     private static function scope(string $id, array $policy, string $purpose): string
     {
         return LoginPolicy::scope($id).':'.$purpose.':'.$policy['version'];
+    }
+
+    /** Leave space for Tianai's IP and track hashes in Laravel's 255-character cache keys. */
+    public static function riskNamespace(string $scope): string
+    {
+        return rtrim(strtr(base64_encode(hash('sha256', $scope, true)), '+/', '-_'), '=').':';
     }
 
     private static function scoped(Request $request, string $scope): Request
@@ -94,7 +100,7 @@ class LoginCaptcha
             if ($purpose !== 'login') {
                 $types = [$body['type']];
             } elseif ($policy['mode'] === 'smart') {
-                $strict = Cache::get('tac:risk:'.$scope.':'.hash('sha256', (string) $r->ip()), 0) >= intdiv($policy['failures'], 2);
+                $strict = Cache::get('tac:risk:'.self::riskNamespace($scope).hash('sha256', (string) $r->ip()), 0) >= intdiv($policy['failures'], 2);
                 $hard = ['PUZZLE', 'SLIDER_V2', 'DRAW', 'ORDER', 'MEANING', 'CURVE3'];
                 $types = ($strict ? array_intersect($types, $hard) : array_diff($types, $hard)) ?: $types;
             }
@@ -131,10 +137,10 @@ class LoginCaptcha
         return 'vma:login-otp:'.hash('sha256', json_encode([self::scope($panel, $r->attributes->get('vma.policy'), 'login'), $id, app(ClientIpResolver::class)->resolve($r)->ip, $r->userAgent(), $r->json('username')], JSON_THROW_ON_ERROR));
     }
 
-    public static function continueWithOtp(Request $r, string $panel): string
+    public static function continueWithOtp(Request $r, string $panel, int $seconds = 60): string
     {
         $id = bin2hex(random_bytes(32));
-        if (! Cache::put(self::continuationKey($r, $panel, $id), true, 60)) {
+        if (! Cache::put(self::continuationKey($r, $panel, $id), true, $seconds)) {
             throw new Denied('otp_unavailable', 503);
         }
 

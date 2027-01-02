@@ -18,13 +18,23 @@ final class LoginProtectionService
     {
         $p = LoginProtection::query()->toBase()->where('panel_id', $panel)->first();
 
-        return $p ? ['enabled' => (bool) $p->enabled, 'allowlist_exempt' => (bool) $p->allowlist_exempt, 'threshold' => $p->threshold, 'minutes' => $p->minutes, 'durations' => json_decode($p->durations, true), 'revision' => $p->revision, 'since_event' => $p->since_event] :
-            (app(Registry::class)->all()[$panel]['security']['protection'] ?? SecurityProfile::PROTECTION) + ['revision' => 0, 'since_event' => 0];
+        return $p ? ['bind_ip' => (bool) $p->bind_ip, 'single_session' => (bool) $p->single_session, 'enabled' => (bool) $p->enabled, 'allowlist_exempt' => (bool) $p->allowlist_exempt, 'threshold' => $p->threshold, 'minutes' => $p->minutes, 'durations' => json_decode($p->durations, true), 'revision' => $p->revision, 'since_event' => $p->since_event] :
+            (app(Registry::class)->all()[$panel]['security']['protection'] ?? SecurityProfile::PROTECTION) + ['bind_ip' => false, 'single_session' => false, 'revision' => 0, 'since_event' => 0];
+    }
+
+    private static function combined(string $id, ?array $protection = null): array
+    {
+        $panel = app(Registry::class)->get($id);
+        $policy = LoginPolicy::read($panel);
+
+        return array_diff_key($protection ?? self::policy($id), ['since_event' => true]) + [
+            'require_totp' => $policy['require_totp'], 'policy_version' => $policy['version'], 'mandatory' => $panel['require_totp'],
+        ];
     }
 
     public static function handle(Request $request, Context $ctx, array $panel, string $endpoint, array &$event, array &$details): array
     {
-        if ($ctx->panel !== 'admin' || $panel['user_type'] !== 1 ||
+        if (! ($details['super_admin'] ?? false) || $ctx->panel !== 'admin' || $panel['user_type'] !== 1 ||
             ! in_array('admin.manage.settings.read', $ctx->permissions, true)) {
             throw new Denied('missing_permission');
         }
@@ -33,16 +43,13 @@ final class LoginProtectionService
         if ($request->hasHeader('X-VMA-Target')) {
             $readable = array_intersect($readable, [$request->header('X-VMA-Target')]);
         }
-        if (! ($details['super_admin'] ?? false)) {
-            $readable = array_intersect($readable, [$ctx->panel]);
-        }
         if (! $readable) {
             throw new Denied('missing_permission');
         }
         if ($endpoint === 'manage/protection/read') {
             $policies = [];
             foreach ($readable as $id) {
-                $policies[$id] = array_diff_key(self::policy($id), ['since_event' => true]);
+                $policies[$id] = self::combined($id);
             }
             $details['count'] = count($policies);
 
@@ -65,12 +72,31 @@ final class LoginProtectionService
         if ($old['revision'] !== $input['revision']) {
             throw new Denied('stale_form', 409);
         }
-        $values = ['enabled' => $input['enabled'], 'allowlist_exempt' => $input['allowlist_exempt'] ?? $old['allowlist_exempt'], 'threshold' => $input['threshold'], 'minutes' => $input['minutes'], 'durations' => json_encode($input['durations']), 'revision' => $old['revision'] + 1, 'since_event' => DB::table('vma_events')->max('id') ?? 0];
+        $before = self::combined($key, $old);
+        if (isset($input['require_totp'])) {
+            $admin = app(Registry::class)->get('admin');
+            if (($admin['security_subject'] ?? $admin['super_admin_subject'] ?? null) !== $ctx->subject) {
+                throw new Denied('missing_permission');
+            }
+            if (! in_array('admin.manage.security.edit', $ctx->permissions, true) || ($before['mandatory'] && ! $input['require_totp'])) {
+                throw new Denied('missing_permission');
+            }
+            if ($before['policy_version'] !== $input['policy_version']) {
+                throw new Denied('stale_policy', 409);
+            }
+            if ($before['require_totp'] !== $input['require_totp']) {
+                LoginPolicy::setRequired($key, $input['require_totp'], $input['policy_version']);
+            }
+        }
+        $values = ['bind_ip' => $input['bind_ip'] ?? $old['bind_ip'], 'single_session' => $input['single_session'] ?? $old['single_session'], 'enabled' => $input['enabled'], 'allowlist_exempt' => $input['allowlist_exempt'] ?? $old['allowlist_exempt'], 'threshold' => $input['threshold'], 'minutes' => $input['minutes'], 'durations' => json_encode($input['durations']), 'revision' => $old['revision'] + 1, 'since_event' => DB::table('vma_events')->max('id') ?? 0];
+        if ($values['enabled'] === $old['enabled'] && $values['allowlist_exempt'] === $old['allowlist_exempt'] && $values['threshold'] === $old['threshold'] && $values['minutes'] === $old['minutes'] && $input['durations'] === $old['durations']) {
+            $values['since_event'] = $old['since_event'];
+        }
         LoginProtection::query()->toBase()->updateOrInsert(['panel_id' => $key], $values);
         $details['target_panel'] = $key;
-        $details['before'] = $old;
-        $details['after'] = self::policy($key);
+        $details['before'] = $before;
+        $details['after'] = self::combined($key);
 
-        return array_diff_key($details['after'], ['since_event' => true]);
+        return $details['after'];
     }
 }

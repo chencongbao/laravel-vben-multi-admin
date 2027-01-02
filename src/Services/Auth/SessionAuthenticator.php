@@ -33,7 +33,7 @@ final class SessionAuthenticator
         $expiry = config('sanctum.expiration');
         if (! $token || ! $token->getAttribute('expires_at')?->isFuture() ||
             ($expiry && $token->getAttribute('created_at')->lte(now()->subMinutes((int) $expiry)))) {
-            return [401, 'invalid_token', null];
+            return [401, ! $token && SessionProtection::replaced($id, $bearer) ? 'session_replaced' : 'invalid_token', null];
         }
         if ($request->isMethod('post')) {
             $token = $token->newQuery()->whereKey($token->getKey())->lockForUpdate()->first();
@@ -57,7 +57,11 @@ final class SessionAuthenticator
             return [401, 'scope_mismatch', null];
         }
         $device = new Devices($scope, $event['account'], $token);
-        $details['session'] = $device->check($factor->revision());
+        if (! $device->check($factor->revision(), $id, $event['ip'], $details)) {
+            $event['endpoint'] = 'devices/revoke';
+
+            return [401, 'session_ip_changed', null];
+        }
         if (in_array($endpoint, ['me', 'logout', 'menus', 'permissions'], true)) {
             InputContract::validated($request, []);
         }

@@ -5,6 +5,7 @@ namespace Chencongbao\LaravelVbenMultiAdmin\Services\Management;
 use Chencongbao\Foundation\Contracts\ClientIpResolver;
 use Chencongbao\LaravelVbenMultiAdmin\Management\Denied;
 use Chencongbao\LaravelVbenMultiAdmin\Models;
+use Chencongbao\LaravelVbenMultiAdmin\Services\Auth\SessionProtection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -38,21 +39,28 @@ final class Devices
         };
         $id = (string) Str::uuid();
         Models\Management\Device::query()->toBase()->insert(['id' => $id, 'scope' => $this->scope, 'account' => $this->account, 'token_id' => $this->token->getKey(),
-            'factor_revision' => $revision, 'client' => $os.' · '.$browser, 'network' => self::mask(app(ClientIpResolver::class)->resolve($r)->ip), 'started' => now()->utc(), 'seen' => now()->utc()]);
+            'ip_digest' => SessionProtection::digest(app(ClientIpResolver::class)->resolve($r)->ip), 'factor_revision' => $revision, 'client' => $os.' · '.$browser, 'network' => self::mask(app(ClientIpResolver::class)->resolve($r)->ip), 'started' => now()->utc(), 'seen' => now()->utc()]);
 
         return $id;
     }
 
-    public function check(int $revision): string
+    public function check(int $revision, string $panel, string $ip, array &$details): bool
     {
         $q = Models\Management\Device::query()->toBase()->where(['scope' => $this->scope, 'account' => $this->account, 'token_id' => $this->token->getKey(), 'factor_revision' => $revision]);
-        $row = (clone $q)->first();
+        $row = (clone $q)->select('*')->selectSub(DB::table('vma_login_protection')->select('bind_ip')->where('panel_id', $panel), 'bind_ip')->first();
         if (! $row || $row->account !== $this->account) {
             throw new Denied('unrecognized_device', 401);
         }
+        $details['session'] = $row->id;
+        if ($row->bind_ip && ! hash_equals((string) $row->ip_digest, SessionProtection::digest($ip))) {
+            $this->token->delete();
+            $q->delete();
+
+            return false;
+        }
         $q->where('seen', '<', now()->utc()->subMinute())->update(['seen' => now()->utc()]);
 
-        return $row->id;
+        return true;
     }
 
     public function handle(string $endpoint, array $input, bool $all, bool $revokeOthers, array &$details): array

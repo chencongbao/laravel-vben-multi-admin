@@ -40,8 +40,16 @@ final class CaptchaSettingsController extends PanelController
             return [403, 'unregistered', null];
         }
 
-        $canConfigureCaptcha = $call->session->superAdmin || ! isset($call->registry->all()['admin']);
+        if (! $call->session->superAdmin || $event['panel'] !== 'admin') {
+            return [403, 'missing_permission', null];
+        }
+        $google = $request->header('X-VMA-Scope') === 'google';
+        $target = $google ? $request->header('X-VMA-Target') : $context->panel;
+        $panel = $call->registry->get($target);
+        if (! $google && ! $panel['login_captcha']) {
+            return [403, 'missing_permission', null];
+        }
 
-        return [200, 'ok', LoginPolicy::handle($request, $call->access->panel, $context, $factor, $call->identity, $endpoint, $event, $details, $canConfigureCaptcha)];
+        return [200, 'ok', LoginPolicy::handle($request, $panel, $context, $factor, $call->identity, $endpoint, $event, $details, $google)];
     }
 }

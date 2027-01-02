@@ -43,11 +43,14 @@ final class SecurityTest extends TestCase
         Directory::seed(['console' => 1, 'studio' => 2]);
         putenv('VMA_PREVIEW_PASSWORD=preview-only');
         config(['app.key' => 'base64:'.base64_encode(random_bytes(32))]);
+        DB::table('preview_accounts')->where('username', 'console')->update(['login_white_ip' => '["127.0.0.1"]']);
         if ($this->name() === 'test_mandatory_binding_blocks_every_other_surface') {
             $registry = app(Registry::class);
             $panels = $registry->all();
             $panels['console']['require_totp'] = true;
             (new \ReflectionProperty($registry, 'items'))->setValue($registry, $panels);
+
+            return;
         }
         $this->token = $this->postJson('/api/console/login', ['username' => 'console', 'password' => 'preview-only'])->assertOk()->json('token');
         $this->withToken($this->token);
@@ -298,12 +301,28 @@ final class SecurityTest extends TestCase
 
     public function test_mandatory_binding_blocks_every_other_surface(): void
     {
-        $this->getJson('/api/console/me')->assertJsonPath('enrollment_required', true);
-        foreach (['permissions', 'menus', 'profile/devices', 'devices', 'logs/login', 'manage/users/read'] as $endpoint) {
-            $this->getJson('/api/console/'.$endpoint)->assertForbidden();
-        }
-        [$challenge,$secret] = $this->start();
-        $this->postJson('/api/console/security/confirm', ['challenge' => $challenge, 'otp' => $this->otp($secret)])->assertOk();
+        $path = '/api/console/login';
+        $setIp = fn ($value) => DB::table('preview_accounts')->where('username', 'console')->update(['login_white_ip' => $value]);
+        $setIp(null);
+        $this->postJson($path, self::AUTH)->assertForbidden()->assertJsonPath('code', 'binding_ip_required');
+        $setIp('["192.0.2.1"]');
+        $this->postJson($path, self::AUTH)->assertUnauthorized();
+        $setIp('["127.0.0.1"]');
+        $qr = $this->postJson($path, self::AUTH)->assertOk()->assertJsonMissingPath('token')->json();
+        $this->assertStringStartsWith('data:image/svg+xml;base64,', $qr['qr']);
+        $this->assertDatabaseCount('personal_access_tokens', 0);
+        $this->assertNull(DB::table('vma_factors')->value('secret'));
+        $secret = Crypt::decryptString(DB::table('vma_factors')->value('pending'));
+        $confirm = self::AUTH + ['otp' => $this->otp($secret), 'captcha_token' => $qr['otp_challenge']];
+        $setIp(null);
+        $this->postJson($path, $confirm)->assertForbidden();
+        $setIp('["127.0.0.1"]');
+        $qr = $this->postJson($path, self::AUTH)->assertOk()->json();
+        $secret = Crypt::decryptString(DB::table('vma_factors')->value('pending'));
+        $confirm = self::AUTH + ['otp' => $this->otp($secret), 'captcha_token' => $qr['otp_challenge']];
+        $this->postJson($path, $confirm)->assertOk()->assertJsonStructure(['token']);
+        $this->postJson($path, $confirm)->assertStatus(428);
+        $this->assertNull(DB::table('vma_factors')->value('pending'));
         $this->travel(31)->seconds();
         $token = $this->postJson('/api/console/login', self::AUTH + ['otp' => $this->otp($secret)])->assertOk()->json('token');
         $this->withToken($token)->getJson('/api/console/manage/users/read')->assertOk();

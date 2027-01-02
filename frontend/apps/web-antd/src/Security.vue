@@ -18,6 +18,7 @@ import {
 
 import { bt, canBlock } from './blacklist';
 import BlockIp from './BlockIp.vue';
+import AppModal from './components/AppModal.vue';
 import {
     exportCurrentPage,
     ListField,
@@ -29,7 +30,6 @@ import { accessDenied } from './components/list/latestRead';
 import RecordId from './components/list/RecordId.vue';
 import { useStatistics } from './components/list/statistics';
 import { useListRead } from './components/list/useListRead';
-import Drawer from './PanelDrawer.vue';
 import AuditDetails from './security/AuditDetails.vue';
 import { securityColumns } from './security/columns';
 import { useAuditFilters } from './security/useAuditFilters';
@@ -695,8 +695,11 @@ const listKey = computed(() => {
                     </template>
                 </ListTable>
             </ListPage>
-            <Drawer
-                :busy="busy"
+            <AppModal
+                :footer="false"
+                size="medium"
+                fullscreen
+                :loading="busy"
                 :open="!!selected"
                 :title="
                     device
@@ -751,7 +754,7 @@ const listKey = computed(() => {
                     </template>
                     <AuditDetails v-else :selected="selected" />
                 </template>
-            </Drawer>
+            </AppModal>
         </template>
     </section>
 </template>

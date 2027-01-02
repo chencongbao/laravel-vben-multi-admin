@@ -83,7 +83,6 @@ final class PanelConfiguration
         return match (true) {
             str_starts_with($key, 'audit.'), str_starts_with($key, 'manage.blacklist.'), str_starts_with($key, 'manage.login.'), str_starts_with($key, 'manage.operation.') => $modules['logs'],
             str_starts_with($key, 'manage.devices.') => $modules['devices'],
-            $key === 'manage.users.invite' => $modules['profile'] && $modules['management'],
             preg_match('~^manage\.(settings|brand|security|smtp|protection)\.~', $key) === 1 => $modules['settings'],
             str_starts_with($key, 'manage.') => $modules['management'],
             default => true,
@@ -103,6 +102,7 @@ final class PanelConfiguration
             str_starts_with($endpoint, 'business/'), str_starts_with($endpoint, 'actions/') => $modules['extensions'],
             str_starts_with($endpoint, 'logs/') => $modules['logs'],
             str_starts_with($endpoint, 'blacklist/') => $panel['management'] && $modules['logs'],
+            in_array($endpoint, ['manage/security/read', 'manage/security/edit'], true) && $panel['id'] === 'admin' => $panel['management'] && $modules['settings'],
             str_starts_with($endpoint, 'manage/security/') => $panel['management'] && $panel['login_captcha'] && $modules['settings'],
             preg_match('~^manage/(settings|brand|smtp|protection)/~', $endpoint) === 1 => $panel['management'] && $modules['settings'],
             str_starts_with($endpoint, 'manage/') => $panel['management'] && $modules['management'],

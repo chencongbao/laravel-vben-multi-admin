@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, onBeforeUnmount, ref } from 'vue';
 
 import { $t } from '@vben/locales';
 
@@ -10,6 +10,20 @@ const props = defineProps<{
     full?: boolean;
 }>();
 defineEmits<{ close: []; toggle: [] }>();
+const mobile = window.matchMedia('(max-width: 768px)');
+const compact = ref(mobile.matches);
+const expandButton = ref<HTMLButtonElement>();
+const closeButton = ref<HTMLButtonElement>();
+
+function syncControls() {
+    if (mobile.matches && document.activeElement === expandButton.value) {
+        closeButton.value?.focus({ preventScroll: true });
+    }
+    compact.value = mobile.matches;
+}
+mobile.addEventListener('change', syncControls);
+onBeforeUnmount(() => mobile.removeEventListener('change', syncControls));
+
 const label = computed(() =>
     $t(props.full ? 'business.stats_restore' : 'business.stats_full'),
 );
@@ -18,9 +32,14 @@ const label = computed(() =>
     <span class="panel-title">
         <span v-if="$slots.default" class="caption"><slot></slot></span>
         <span class="controls">
-            <Tooltip v-if="expandable" :title="label" placement="bottom">
+            <Tooltip
+                v-if="expandable && !compact"
+                :title="label"
+                placement="bottom"
+            >
                 <button
                     type="button"
+                    ref="expandButton"
                     class="expand"
                     :disabled="busy"
                     :aria-label="label"
@@ -40,6 +59,7 @@ const label = computed(() =>
             <Tooltip :title="$t('business.panelClose')" placement="bottom">
                 <button
                     type="button"
+                    ref="closeButton"
                     class="dismiss"
                     :disabled="busy"
                     :aria-label="$t('business.panelClose')"
@@ -121,12 +141,6 @@ const label = computed(() =>
     .controls .dismiss:enabled:hover {
         color: #ef4444;
         background: rgb(239 68 68 / 12%);
-    }
-}
-
-@media (max-width: 768px) {
-    .controls .expand {
-        display: none;
     }
 }
 </style>

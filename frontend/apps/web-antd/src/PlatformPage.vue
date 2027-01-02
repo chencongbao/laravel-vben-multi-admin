@@ -10,6 +10,7 @@ import Business from './Business.vue';
 import MailCenter from './MailCenter.vue';
 import Operations from './Operations.vue';
 import { providePlatform } from './platform';
+import SecurityCenter from './SecurityCenter.vue';
 import SecuritySettings from './SecuritySettings.vue';
 import { api, me, permissions } from './session';
 // A welcome edit does not change grants. Only reload the effective value.
@@ -24,7 +25,9 @@ const target = computed(() =>
     me.value?.platform?.find((p) => p.id === route.meta.platformTarget),
 );
 const globalApi = providePlatform(
-    route.meta.module === 'captcha' ? undefined : target.value,
+    ['captcha', 'securityCenter'].includes(String(route.meta.module))
+        ? undefined
+        : target.value,
     'global',
 );
 const multiple = computed(
@@ -68,6 +71,14 @@ watch(
             "
             captcha-only
         />
+    </div>
+    <div
+        v-else-if="
+            target && route.meta.module === 'securityCenter' && me?.super_admin
+        "
+        class="p-4"
+    >
+        <SecurityCenter />
     </div>
     <div v-else-if="target">
         <div class="flex flex-wrap items-center gap-3 px-4 pt-4 font-medium">

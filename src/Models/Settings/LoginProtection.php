@@ -16,5 +16,5 @@ final class LoginProtection extends Model
 
     public $timestamps = false;
 
-    public const AUDIT_FIELDS = ['panel_id', 'enabled', 'allowlist_exempt', 'threshold', 'minutes', 'durations', 'revision'];
+    public const AUDIT_FIELDS = ['panel_id', 'require_totp', 'bind_ip', 'single_session', 'enabled', 'allowlist_exempt', 'threshold', 'minutes', 'durations', 'revision'];
 }

@@ -3,9 +3,9 @@ import { ref, watch } from 'vue';
 
 import { $t } from '@vben/locales';
 
-import { Button, Dropdown, Input, Menu, MenuItem, Modal } from 'ant-design-vue';
+import { Button, Dropdown, Input, Menu, MenuItem } from 'ant-design-vue';
 
-import PanelTitle from '../PanelTitle.vue';
+import AppModal from '../AppModal.vue';
 export type BatchAction = {
     danger?: boolean;
     disabled?: boolean;
@@ -81,28 +81,23 @@ function confirm() {
             {{ $t('business.clearSelection') }}
         </Button>
     </template>
-    <Modal
-        :closable="false"
+    <AppModal
         :open="!!pending"
+        size="small"
+        :title="
+            $t('business.confirmBulk', {
+                action: pending?.label,
+                n: selected.length,
+            })
+        "
         :ok-text="pending?.label"
-        :cancel-text="$t('business.cancel')"
         :ok-button-props="{
             danger: pending?.danger,
             disabled: !reason.trim() || disabled,
         }"
-        @cancel="pending = undefined"
-        @ok="confirm"
+        @close="pending = undefined"
+        @confirm="confirm"
     >
-        <template #title>
-            <PanelTitle @close="pending = undefined">
-                {{
-                    $t('business.confirmBulk', {
-                        action: pending?.label,
-                        n: selected.length,
-                    })
-                }}
-            </PanelTitle>
-        </template>
         <p style="max-height: 25vh; overflow: auto; overflow-wrap: anywhere">
             {{ $t('business.recordId') }} · {{ selected.join(', ') }}
         </p>
@@ -112,5 +107,5 @@ function confirm() {
             :placeholder="$t('business.reasonForChange')"
             :aria-label="$t('business.reasonForChange')"
         />
-    </Modal>
+    </AppModal>
 </template>

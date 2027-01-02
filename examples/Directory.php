@@ -28,6 +28,8 @@ final class PreviewAccount extends User
 
     public $timestamps = false;
 
+    protected $casts = ['login_white_ip' => 'array'];
+
     protected $hidden = ['password'];
 }
 final class Directory implements AccountDirectory, BoundEmailDirectory, LogDirectory, LoginAuditDirectory
@@ -109,6 +111,7 @@ final class Directory implements AccountDirectory, BoundEmailDirectory, LogDirec
     public static function seed(array $accounts = ['admin' => 1], #[\SensitiveParameter] ?string $rootHash = null): void
     {
         Schema::create('preview_accounts', function ($t) {
+            $t->json('login_white_ip')->nullable();
             $t->id();
             $t->string('username')->unique();
             $t->string('label');

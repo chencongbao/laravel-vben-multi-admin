@@ -64,14 +64,6 @@ final class Gateway
 
                 return [200, $data];
             });
-            if (in_array($endpoint, ['manage/panels/publish', 'manage/panels/rollback'], true) && ($data['switch'] ?? null) instanceof Closure) {
-                // Commit authorization and consume the second factor before the filesystem change.
-                $details['parent_trace'] = $event['trace'];
-                $event['trace'] = (string) Str::uuid();
-                $event['endpoint'] .= '/result';
-                $data = ['version' => $data['switch']()];
-                $audit(200, 'release_applied');
-            }
             if (in_array($endpoint, ['manage/mailbox/send', 'manage/smtp/test'], true) && ($data['delivery'] ?? null) instanceof Closure) {
                 $delivery = $data['delivery'];
                 unset($data['delivery']);

@@ -4,7 +4,6 @@ use Chencongbao\LaravelVbenMultiAdmin\Http\Controllers\Management\DeviceControll
 use Chencongbao\LaravelVbenMultiAdmin\Http\Controllers\Management\DictionaryController;
 use Chencongbao\LaravelVbenMultiAdmin\Http\Controllers\Management\MenuController;
 use Chencongbao\LaravelVbenMultiAdmin\Http\Controllers\Management\PermissionController;
-use Chencongbao\LaravelVbenMultiAdmin\Http\Controllers\Management\ReleaseController;
 use Chencongbao\LaravelVbenMultiAdmin\Http\Controllers\Management\RoleController;
 use Chencongbao\LaravelVbenMultiAdmin\Http\Controllers\Management\SettingController;
 use Chencongbao\LaravelVbenMultiAdmin\Http\Controllers\Management\UserController;
@@ -17,9 +16,6 @@ return static function (array $panel): array {
     ];
     if (($panel['management'] ?? false) === true) {
         if ($panel['id'] === 'admin' && $panel['user_type'] === 1) {
-            $paths['manage/panels/read'] = ['GET', ReleaseController::class, 'index'];
-            $paths['manage/panels/publish'] = ['POST', ReleaseController::class, 'publish'];
-            $paths['manage/panels/rollback'] = ['POST', ReleaseController::class, 'rollback'];
             $paths['manage/roles/logs'] = ['POST', RoleController::class, 'grantLogs'];
         }
         $controllers = [

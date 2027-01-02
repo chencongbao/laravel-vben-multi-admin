@@ -2,7 +2,6 @@
 
 namespace MultiAdminTests;
 
-use Chencongbao\LaravelVbenMultiAdmin\Frontend\Releases;
 use Chencongbao\LaravelVbenMultiAdmin\MultiAdminServiceProvider;
 use Chencongbao\LaravelVbenMultiAdmin\Panel\Registry;
 use Chencongbao\LaravelVbenMultiAdmin\Services\Auth\LoginCaptcha;
@@ -11,7 +10,6 @@ use Chencongbao\LaravelVbenMultiAdmin\Services\Management\Catalog;
 use Chencongbao\LaravelVbenMultiAdmin\Services\Management\PanelStore;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
 use Laravel\Sanctum\SanctumServiceProvider;
 use MultiAdminExample\Directory;
@@ -51,47 +49,16 @@ final class SuperAdminTest extends TestCase
         config(['app.key' => 'base64:'.base64_encode(random_bytes(32))]);
     }
 
-    public function test_release_center_requires_root_reauthentication_and_current_snapshot(): void
+    public function test_release_operations_are_cli_only_even_for_super_admin(): void
     {
-        $dir = sys_get_temp_dir().'/release-'.bin2hex(random_bytes(8));
-        $this->app->useStoragePath($dir.'/storage');
-        $this->app->usePublicPath($dir.'/public');
-        try {
-            $api = '/api/admin/manage/panels/';
-            $this->getJson($api.'read')->assertUnauthorized();
-            DB::table('preview_accounts')->where('id', 2)->update(['password' => password_hash('test-second', PASSWORD_DEFAULT)]);
-            $normal = $this->postJson('/api/admin/login', ['username' => 'admin', 'password' => 'test-second'])->assertOk()->json('token');
-            $root = $this->postJson('/api/admin/login', ['username' => 'cmsadmin', 'password' => 'test-super'])->assertOk()->json('token');
-            $this->withToken($normal)->getJson($api.'read')->assertForbidden();
-            $this->postJson($api.'publish', [])->assertForbidden();
-            $this->withToken($root);
-            $release = new Releases(['id' => 'admin']);
-            $first = $release->run('install');
-            $next = '20300101010101-0123456789';
-            $base = storage_path('multi-admin/admin');
-            mkdir("$base/$next/dist", 0700, true);
-            file_put_contents("$base/$next/dist/index.html", 'test');
-            file_put_contents("$base/$next/dist/main.js", 'test');
-            file_put_contents("$base/$next/manifest.json", json_encode(['panel' => 'admin', 'version' => $next, 'html' => hash('sha256', 'test'), 'files' => ['main.js' => hash('sha256', 'test')]]));
-            $state = $release->state();
-            $state['latest'] = $next;
-            file_put_contents("$base/state.json", json_encode($state));
-            $revision = $this->getJson($api.'read')->assertOk()->assertJsonPath('items.0.current', $first)->assertJsonPath('items.0.menus', 9)->assertJsonMissingPath('items.0.security_subject')->json('items.0.revision');
-            $data = ['target' => 'admin', 'version' => $next, 'revision' => $revision, 'login' => 'cmsadmin', 'password' => 'test-super'];
-            $this->postJson($api.'publish', ['target' => 'other'] + $data)->assertForbidden();
-            $this->postJson($api.'publish', ['version' => '../invalid'] + $data)->assertUnprocessable();
-            $this->postJson($api.'publish', ['password' => 'incorrect'] + $data)->assertForbidden();
-            $this->postJson($api.'rollback', $data)->assertConflict();
-            $this->postJson($api.'publish', $data)->assertOk();
-            $this->assertSame($next, $release->state()['current']);
-            $this->postJson($api.'rollback', ['version' => $first] + $data)->assertConflict();
-            $revision = $this->getJson($api.'read')->assertOk()->json('items.0.revision');
-            $this->postJson($api.'rollback', ['revision' => $revision, 'version' => $first] + $data)->assertOk();
-            $this->assertSame($first, $release->state()['current']);
-            $this->assertDatabaseHas('vma_events', ['endpoint' => 'manage/panels/rollback/result', 'status' => 200]);
-        } finally {
-            File::deleteDirectory($dir);
+        $token = $this->postJson('/api/admin/login', ['username' => 'cmsadmin', 'password' => 'test-super'])->assertOk()->json('token');
+        $this->withToken($token)->getJson('/api/admin/me')->assertOk()->assertJsonPath('super_admin', true);
+        $this->get('/admin/_/panels')->assertNotFound();
+        $this->getJson('/api/admin/manage/panels/read')->assertNotFound();
+        foreach (['publish', 'rollback'] as $action) {
+            $this->postJson('/api/admin/manage/panels/'.$action, ['target' => 'admin'])->assertNotFound();
         }
+        $this->getJson('/api/admin/manage/users/read')->assertOk();
     }
 
     public function test_audit_profile_only_restricts_authorized_source(): void

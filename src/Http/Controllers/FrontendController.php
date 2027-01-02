@@ -13,6 +13,8 @@ final class FrontendController
     public function __invoke(Request $request, Registry $registry): Response
     {
         $panel = $registry->get($request->route('panelId'));
+        // Do not serve the SPA shell for the retired Admin operations page.
+        abort_if($panel['id'] === 'admin' && $request->route('page') === '_/panels', 404);
         try {
             [$version,$html] = (new Releases($panel))->entry();
         } catch (Throwable) {

@@ -88,7 +88,6 @@ watchEffect(() => {
     if (title) document.title = $t(String(title)) + ' · ' + brandName.value;
 });
 const icons: Record<string, Component> = {
-    panels: PanelLeft,
     users: UserRoundPen,
     roles: Grid,
     permissions: SquareCheckBig,
@@ -139,9 +138,7 @@ export async function activate(refresh = false, target?: string) {
             throw new Error('后台路由配置冲突');
         if (allowed.size === 0) home.value = path;
         allowed.add(path);
-        const moduleView =
-            id === 'panels' ? () => import('./ReleaseCenter.vue') : business;
-        const view = id ? moduleView : (page?.load ?? workspace);
+        const view = id ? business : (page?.load ?? workspace);
         routes.push({
             path,
             name,
@@ -206,14 +203,6 @@ export async function activate(refresh = false, target?: string) {
             ['dictionary', 'settings'].includes(m.id),
         ),
     );
-    if (
-        !limited.value &&
-        panel.id === 'admin' &&
-        me.value?.super_admin &&
-        panel.modules?.management !== false
-    ) {
-        nav.push(leaf(base + '/_/panels', 'menu.panelCenter', 'panels'));
-    }
     const logs = allowedSecurity.value.filter(
         (m) => m.id === 'operation' || m.id === 'login',
     );

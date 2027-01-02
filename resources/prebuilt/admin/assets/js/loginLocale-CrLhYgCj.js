@@ -1,0 +1,1 @@
+import{bt as e}from"./preferences-DH49MmxS.js";import{f as t}from"./src-Bg6YydZ_.js";import{m as n}from"./panel-JlZQK9zT.js";var r=e(()=>n.id===`admin`&&n.name===`总后台`?t(`access.admin`):n.name),i=e(()=>t(`access.loginTitle`,{name:r.value}));export{i as n,r as t};

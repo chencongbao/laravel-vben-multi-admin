@@ -84,8 +84,7 @@ async function load() {
                 page.value +
                 '&page_size=' +
                 size.value +
-                '&' +
-                filters.value,
+                (filters.value ? '&' + filters.value : ''),
         );
         if (!request.current()) return;
         blocked.value = false;

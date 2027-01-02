@@ -31,7 +31,6 @@ const { begin, blocked } = useListRead(props.api);
 const busy = ref(false);
 const error = ref('');
 
-const reason = ref('');
 const success = ref('');
 const version = ref('');
 const base = 'manage/' + props.resource + '/';
@@ -41,7 +40,6 @@ async function load() {
     error.value = '';
     version.value = '';
 
-    reason.value = '';
     const request = begin();
     try {
         const data = await request.get<{
@@ -60,21 +58,20 @@ async function load() {
         busy.value = false;
     }
 }
-function saveSettings(welcome: string, why: string) {
+function saveSettings(welcome: string) {
     if (!can('edit') || busy.value || !version.value) return;
     settings.value = { welcome };
-    reason.value = why;
+
     void save();
 }
 async function save() {
-    if (busy.value || !version.value || !reason.value.trim()) return;
+    if (busy.value || !version.value) return;
     busy.value = true;
     error.value = success.value = '';
     try {
         await props.api(base + 'edit', {
             ...settings.value,
             version: version.value,
-            reason: reason.value,
         });
         emit('saved', settings.value.welcome);
 
@@ -94,7 +91,11 @@ onMounted(() => load());
         <header>
             <h2>
                 {{
-                    $t(globalSettings ? 'menu.configuration' : 'menu.settings')
+                    $t(
+                        globalSettings
+                            ? 'business.generalSettings'
+                            : 'menu.settings',
+                    )
                 }}
             </h2>
             <Button

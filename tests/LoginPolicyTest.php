@@ -5,6 +5,7 @@ namespace MultiAdminTests;
 use Chencongbao\LaravelVbenMultiAdmin\MultiAdminServiceProvider;
 use Chencongbao\LaravelVbenMultiAdmin\Panel\Registry;
 use Chencongbao\LaravelVbenMultiAdmin\Services\Auth\LoginCaptcha;
+use Chencongbao\LaravelVbenMultiAdmin\Services\Management\RoleLinks;
 use Chencongbao\LaravelVbenMultiAdmin\Services\Settings\LoginPolicy;
 use Chencongbao\Tianai\Captcha;
 use Chencongbao\Tianai\CaptchaServiceProvider;
@@ -118,6 +119,24 @@ final class LoginPolicyTest extends TestCase
         $this->assertDatabaseCount('vma_login_policies', 0);
     }
 
+    public function test_delegated_security_editor_cannot_change_or_preview_captcha(): void
+    {
+        $path = '/api/admin/manage/security/';
+        DB::table('preview_accounts')->where('id', 2)->update(['password' => password_hash('test-second', PASSWORD_DEFAULT)]);
+        $role = DB::table('vma_role_users')->where('account', '2')->value('role_id');
+        foreach (['settings.read', 'security.read', 'security.edit'] as $key) {
+            RoleLinks::grant(['role_id' => $role, 'permission' => 'admin.manage.'.$key], true);
+        }
+        $this->flushHeaders();
+        $token = $this->postJson('/api/admin/login', ['username' => 'admin', 'password' => 'test-second', 'captcha_token' => str_repeat('a', 48)])->assertOk()->json('token');
+        $policy = $this->withToken($token)->getJson($path.'read')->assertOk()->json();
+        unset($policy['available'],$policy['mandatory']);
+        $policy += ['reason' => 'Policy test', 'login' => 'admin', 'password' => 'test-second'];
+        $this->postJson($path.'preview', ['type' => 'ROTATE'])->assertForbidden();
+        $this->postJson($path.'edit', ['enabled' => false] + $policy)->assertForbidden();
+        $this->getJson($path.'read')->assertJsonPath('enabled', true);
+    }
+
     public function test_every_available_type_round_trips_and_issues_separate_challenges(): void
     {
         $path = '/api/admin/manage/security/';
@@ -160,6 +179,51 @@ final class LoginPolicyTest extends TestCase
         $restored = $this->getJson($path.'read')->assertOk()->json();
         unset($restored['version'],$original['version']);
         $this->assertSame($original, $restored);
+    }
+
+    public function test_totp_only_save_cannot_write_captcha_fields(): void
+    {
+        $path = '/api/admin/manage/security/';
+        $state = $this->getJson($path.'read')->assertOk()->json();
+        $body = ['version' => $state['version'], 'require_totp' => true];
+        $this->postJson($path.'edit', $body + ['trigger' => 'after_failure'])->assertStatus(422);
+        $this->postJson($path.'edit', $body)->assertOk()->assertJsonPath('require_totp', true)->assertJsonPath('enabled', $state['enabled']);
+    }
+
+    public function test_direct_captcha_save_is_audited_and_cannot_edit_totp(): void
+    {
+        $path = '/api/admin/manage/security/';
+        $state = $this->getJson($path.'read')->assertOk()->json();
+        $totp = $state['require_totp'];
+        unset($state['available'], $state['mandatory'], $state['require_totp']);
+        $state['enabled'] = false;
+        $this->postJson($path.'edit', ['require_totp' => ! $totp] + $state)->assertStatus(422);
+        $this->postJson($path.'edit', $state)->assertOk()->assertJsonPath('enabled', false)->assertJsonPath('require_totp', $totp);
+        $this->assertDatabaseHas('vma_events', ['endpoint' => 'manage/security/edit', 'status' => 200]);
+        $this->postJson($path.'edit', $state)->assertStatus(409);
+    }
+
+    public function test_after_failure_trigger_is_checked_by_login_and_resets_on_success(): void
+    {
+        $path = '/api/admin/manage/security/';
+        $state = $this->getJson($path.'read')->assertOk()->assertJsonPath('trigger', 'always')->json();
+        unset($state['available'], $state['mandatory']);
+        $payload = ['login' => 'cmsadmin', 'password' => 'test-super', 'reason' => 'policy test'] + $state;
+        $this->postJson($path.'edit', ['trigger' => 'other'] + $payload)->assertStatus(422);
+        $this->postJson($path.'edit', ['trigger' => 'after_failure'] + $payload)->assertOk();
+        $user = ['username' => 'cmsadmin', 'password' => 'test-super'];
+        $gen = '/api/admin/captcha/gen';
+        $login = '/api/admin/login';
+        $this->postJson($gen)->assertJsonPath('code', 204);
+        $this->postJson($login, ['otp' => '000000'] + $user)->assertStatus(428);
+        $this->postJson($login, ['password' => 'incorrect'] + $user)->assertUnauthorized();
+        $this->postJson($gen)->assertJsonPath('code', 200);
+        $this->postJson($login, $user)->assertStatus(428);
+        $this->postJson($login, ['captcha_token' => str_repeat('a', 48)] + $user)->assertOk();
+        $this->postJson($gen)->assertJsonPath('code', 204);
+        $this->postJson($login, ['password' => 'incorrect'] + $user)->assertUnauthorized();
+        $this->travel(901)->seconds();
+        $this->postJson($gen)->assertJsonPath('code', 204);
     }
 
     public function test_modes_preview_and_version(): void

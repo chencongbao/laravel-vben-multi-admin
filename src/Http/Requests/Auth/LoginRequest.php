@@ -2,9 +2,9 @@
 
 namespace Chencongbao\LaravelVbenMultiAdmin\Http\Requests\Auth;
 
+use Chencongbao\LaravelVbenMultiAdmin\Http\Requests\InputContract;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Validator;
 
 final class LoginRequest extends FormRequest
 {
@@ -22,8 +22,11 @@ final class LoginRequest extends FormRequest
             }
         }
         $rules += $extra;
-        $input = $request->all();
+        if ($captcha) {
+            $rules['captcha_token'] = 'sometimes|string|max:128';
+        }
+        InputContract::validated($request, $rules);
 
-        return $request->isJson() && ! $request->query->count() && ! array_diff_key($input, $rules + ($captcha ? ['captcha_token' => true] : [])) && ! Validator::make($input, $rules)->fails();
+        return true;
     }
 }

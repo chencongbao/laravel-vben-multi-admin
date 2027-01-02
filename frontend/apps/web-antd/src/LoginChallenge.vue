@@ -79,13 +79,12 @@ async function refresh() {
     const { signal } = controller;
     busy.value = true;
     message.value = '';
-    await nextTick();
-    if (!box.value || current !== generation) return;
     const node = document.createElement('div');
-    box.value.replaceChildren(node);
+    box.value?.replaceChildren(node);
     const timeout = window.setTimeout(() => {
         if (current !== generation) return;
         generation++;
+        step.value = 'captcha';
         controller.abort();
         node.replaceChildren();
         busy.value = false;
@@ -105,6 +104,10 @@ async function refresh() {
             finish('disabled');
             return;
         }
+        step.value = 'captcha';
+        await nextTick();
+        if (!box.value || current !== generation) return;
+        box.value.replaceChildren(node);
         if (question.code !== 200) throw new Error($t('access.unavailable'));
         if (!client.enhancedCaptcha)
             await new Promise<void>((ok, fail) => {
@@ -167,6 +170,7 @@ async function refresh() {
             throw new Error($t('access.unavailable'));
     } catch {
         if (current === generation) {
+            step.value = 'captcha';
             node.replaceChildren();
             message.value = $t('access.unavailable');
         }
@@ -180,7 +184,7 @@ function ask(mode: 'captcha' | 'otp', type = ''): Promise<string> {
     return new Promise((done) => {
         preview = type;
         resolve = done;
-        step.value = mode;
+        step.value = mode === 'captcha' && !preview ? '' : mode;
         code.value = message.value = '';
         if (mode === 'captcha') void refresh();
         else

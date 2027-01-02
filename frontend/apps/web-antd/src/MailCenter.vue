@@ -1,18 +1,12 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 
 import { $t as tr } from '@vben/locales';
 
-import {
-    Alert,
-    Button,
-    Input,
-    InputPassword,
-    Select,
-    Switch,
-    Tag,
-} from 'ant-design-vue';
+import { Alert, Button, Input, InputPassword, Tabs, Tag } from 'ant-design-vue';
 
+import SettingsActions from './components/settings/SettingsActions.vue';
+import SettingsField from './components/settings/SettingsField.vue';
 import { usePlatform } from './platform';
 import { me, permissions, username } from './session';
 const props = defineProps<{
@@ -26,7 +20,6 @@ const emit = defineEmits<{ changed: [] }>();
 const { api } = usePlatform();
 
 type Config = {
-    enabled: boolean;
     from: string;
     host: string;
     name: string;
@@ -52,25 +45,56 @@ const busy = ref(false);
 const error = ref('');
 const notice = ref('');
 const state = ref<Snapshot>();
-const config = ref<Config>({
+const defaults: Config = {
     host: '',
     port: 465,
     username: '',
     from: '',
     name: '',
-    enabled: false,
-});
+};
+const config = ref<Config>({ ...defaults });
 const code = ref('');
 const email = ref('');
 const otp = ref('');
 const password = ref('');
-const reason = ref('');
 const secret = ref('');
+const needsSecret = computed(() => {
+    const saved = state.value?.settings;
+    return (
+        !saved ||
+        saved.host !== config.value.host.toLowerCase() ||
+        saved.port !== Number(config.value.port) ||
+        saved.username !== config.value.username
+    );
+});
 const dirty = computed(
     () =>
         !!secret.value ||
-        JSON.stringify(config.value) !== JSON.stringify(state.value?.settings),
+        JSON.stringify(config.value) !==
+            JSON.stringify(state.value?.settings ?? defaults),
 );
+const key = 'vma:mail-tab:' + me.value?.panel + ':' + me.value?.account;
+const tab = ref('basic');
+function reset() {
+    config.value = { ...(state.value?.settings ?? defaults) };
+    secret.value = notice.value = error.value = '';
+}
+if (props.smtp) {
+    try {
+        const saved = localStorage.getItem(key);
+        if (saved === 'test' && can('test')) tab.value = saved;
+    } catch {
+        /* Storage is optional. */
+    }
+}
+watch(tab, (value) => {
+    notice.value = error.value = '';
+    try {
+        localStorage.setItem(key, value);
+    } catch {
+        /* Storage is optional. */
+    }
+});
 async function load() {
     state.value = undefined;
     try {
@@ -94,7 +118,7 @@ async function submit(action: 'edit' | 'send' | 'test' | 'verify') {
     if (action === 'edit')
         values = {
             ...config.value,
-            ...proof,
+            port: Number(config.value.port),
             ...(secret.value ? { secret: secret.value } : {}),
         };
     else if (action === 'verify')
@@ -110,7 +134,7 @@ async function submit(action: 'edit' | 'send' | 'test' | 'verify') {
             version: state.value.version,
             reason:
                 action === 'edit'
-                    ? reason.value
+                    ? undefined
                     : (
                           {
                               send: tr('business.sendEmailVerificationCode'),
@@ -127,29 +151,44 @@ async function submit(action: 'edit' | 'send' | 'test' | 'verify') {
                 : tr('business.codeSentToTheMailServer'),
             verify: tr('business.emailVerifiedForPasswordRecovery'),
         }[action];
+
         if (action === 'verify') email.value = '';
-        reason.value = '';
         emit('changed');
     } catch (error_) {
         error.value = (error_ as Error).message;
     } finally {
         password.value = otp.value = secret.value = code.value = '';
-        await load();
+        if (!props.smtp || notice.value) await load();
         busy.value = false;
     }
 }
 onMounted(load);
 </script>
 <template>
-    <section class="card-box grid gap-4 p-5">
-        <div class="flex items-center gap-3">
+    <header v-if="smtp" class="card-box mb-3 px-5 py-4">
+        <h2 class="text-lg font-semibold">{{ tr('business.smtpSettings') }}</h2>
+    </header>
+    <section class="card-box grid gap-4 p-5" :class="{ mail: smtp }">
+        <Tabs v-if="smtp" v-model:active-key="tab" class="min-w-0">
+            <Tabs.TabPane
+                key="basic"
+                :disabled="busy"
+                :tab="tr('business.smtpBasic')"
+            />
+            <Tabs.TabPane
+                v-if="can('test')"
+                key="test"
+                :disabled="busy"
+                :tab="tr('business.smtpTest')"
+            />
+        </Tabs>
+
+        <div v-if="!smtp" class="flex flex-wrap items-center gap-3">
             <h2 class="text-lg font-semibold">
                 {{
-                    smtp
-                        ? tr('business.smtpSettings')
-                        : other
-                          ? tr('business.inviteToVerifyEmail') + label
-                          : tr('business.emailVerification')
+                    other
+                        ? tr('business.inviteToVerifyEmail') + label
+                        : tr('business.emailVerification')
                 }}
             </h2>
             <Tag v-if="state" :color="state.enabled ? 'green' : 'default'">
@@ -163,80 +202,110 @@ onMounted(load);
         <Alert v-if="notice" type="success" :message="notice" show-icon />
         <Alert v-if="error" type="error" :message="error" show-icon />
         <template v-if="state">
-            <template v-if="smtp">
-                <p class="text-muted-foreground">
-                    {{ tr('business.appliesToThisPanelAndOrganization') }}
-                </p>
-                <fieldset
-                    :disabled="busy || !can('edit')"
-                    class="grid gap-4 md:grid-cols-2"
+            <template v-if="smtp && tab === 'basic'">
+                <form
+                    class="grid min-w-0 gap-[18px]"
+                    @submit.prevent="submit('edit')"
                 >
-                    <label>
-                        {{ tr('business.smtpHost') }}
-                        <Input
-                            v-model:value.trim="config.host"
-                            placeholder="smtp.example.com"
-                            autocomplete="off"
-                        />
-                    </label>
-                    <label>
-                        {{ tr('business.connectionType') }}
-                        <Select
-                            v-model:value="config.port"
-                            :disabled="busy || !can('edit')"
-                            :options="[
-                                { label: 'TLS · 465', value: 465 },
-                                { label: 'STARTTLS · 587', value: 587 },
-                            ]"
-                        />
-                    </label>
-                    <label>
-                        {{ tr('business.smtpUsername') }}
-                        <Input
-                            v-model:value="config.username"
-                            autocomplete="off"
-                        />
-                    </label>
-                    <label>
-                        {{ tr('business.smtpPasswordOrAppPassword') }}
-                        <InputPassword
-                            v-model:value="secret"
-                            autocomplete="new-password"
-                            :placeholder="
-                                state.settings
-                                    ? tr('business.leaveBlankToKeepItRe')
-                                    : tr('business.enterAppPassword')
+                    <fieldset
+                        :disabled="busy || !can('edit')"
+                        class="grid min-w-0 gap-[18px]"
+                    >
+                        <SettingsField
+                            required
+                            :label="tr('business.smtpHost')"
+                            :hint="tr('business.helpHost')"
+                        >
+                            <Input
+                                required
+                                v-model:value.trim="config.host"
+                                placeholder="smtp.example.com"
+                                autocomplete="off"
+                            />
+                        </SettingsField>
+
+                        <SettingsField
+                            required
+                            :label="tr('business.smtpPort')"
+                            :hint="
+                                tr('business.helpPort', {
+                                    mode:
+                                        Number(config.port) === 465
+                                            ? 'TLS'
+                                            : 'STARTTLS',
+                                })
                             "
-                        />
-                    </label>
-                    <label>
-                        {{ tr('business.senderEmail') }}
-                        <Input v-model:value.trim="config.from" type="email" />
-                    </label>
-                    <label>
-                        {{ tr('business.senderName') }}
-                        <Input v-model:value="config.name" :maxlength="64" />
-                    </label>
-                    <div>
-                        {{ tr('business.enableMailService') }}
-                        <Switch
-                            :disabled="busy || !can('edit')"
-                            v-model:checked="config.enabled"
-                        />
-                    </div>
-                    <label v-if="can('edit')">
-                        {{ tr('business.changeReason') }}
-                        <Input
-                            v-model:value="reason"
-                            :placeholder="
-                                tr('business.doNotIncludePasswordsOrEmail')
-                            "
-                            :maxlength="64"
-                        />
-                    </label>
-                </fieldset>
+                        >
+                            <Input
+                                v-model:value.number="config.port"
+                                type="number"
+                                inputmode="numeric"
+                                min="1"
+                                max="65535"
+                                step="1"
+                                required
+                            />
+                        </SettingsField>
+                        <SettingsField
+                            required
+                            :label="tr('business.smtpUsername')"
+                            :hint="tr('business.helpUser')"
+                        >
+                            <Input
+                                required
+                                v-model:value="config.username"
+                                autocomplete="off"
+                            />
+                        </SettingsField>
+                        <SettingsField
+                            :required="needsSecret"
+                            :label="tr('business.smtpPasswordOrAppPassword')"
+                            :hint="tr('business.enterAppPassword')"
+                        >
+                            <InputPassword
+                                :required="needsSecret"
+                                v-model:value="secret"
+                                autocomplete="new-password"
+                            />
+                        </SettingsField>
+                        <SettingsField
+                            required
+                            :label="tr('business.senderEmail')"
+                            :hint="tr('business.helpFrom')"
+                        >
+                            <Input
+                                required
+                                v-model:value.trim="config.from"
+                                type="email"
+                            />
+                        </SettingsField>
+                        <SettingsField
+                            required
+                            :label="tr('business.senderName')"
+                            :hint="tr('business.helpName')"
+                        >
+                            <Input
+                                required
+                                v-model:value="config.name"
+                                :maxlength="64"
+                            />
+                        </SettingsField>
+                    </fieldset>
+                    <SettingsActions v-if="can('edit')">
+                        <Button
+                            type="primary"
+                            html-type="submit"
+                            :disabled="busy || !dirty"
+                        >
+                            {{ tr('business.save') }}
+                        </Button>
+                        <Button :disabled="busy || !dirty" @click="reset">
+                            {{ tr('business.reset') }}
+                        </Button>
+                    </SettingsActions>
+                </form>
             </template>
-            <template v-else>
+            <template v-else-if="!smtp">
                 <p v-if="!other">
                     {{ tr('business.currentEmail') }}&#x3000;{{
                         state.email || tr('business.noEmailLinked')
@@ -286,13 +355,7 @@ onMounted(load);
                     </label>
                 </div>
             </template>
-            <template
-                v-if="
-                    smtp
-                        ? can('edit')
-                        : !other && state.pending && state.enabled
-                "
-            >
+            <template v-if="!smtp && !other && state.pending && state.enabled">
                 <div class="grid gap-4 md:grid-cols-2">
                     <label>
                         {{ tr('business.signInPassword') }}
@@ -316,35 +379,45 @@ onMounted(load);
                     type="primary"
                     class="justify-self-start"
                     :loading="busy"
-                    :disabled="
-                        !password ||
-                        (smtp ? !reason.trim() : !email || code.length !== 8)
-                    "
-                    @click="submit(smtp ? 'edit' : 'verify')"
+                    :disabled="!password || !email || code.length !== 8"
+                    @click="submit('verify')"
                 >
-                    {{
-                        smtp
-                            ? tr('business.saveMailSettings')
-                            : tr('business.confirm')
-                    }}
+                    {{ tr('business.confirm') }}
                 </Button>
             </template>
-            <div v-if="smtp && can('test')" class="grid gap-3 border-t pt-4">
-                <label>
-                    {{ tr('business.testRecipient') }}
-                    <Input
-                        type="email"
-                        v-model:value.trim="email"
-                        :placeholder="tr('business.sendUsingSavedSMTPSettings')"
-                    />
-                </label>
-                <Button
-                    class="justify-self-start"
-                    :disabled="busy || dirty || !email || !state.settings"
-                    @click="submit('test')"
+            <div
+                v-if="smtp && tab === 'test' && can('test')"
+                class="grid min-w-0 gap-[18px]"
+            >
+                <SettingsField
+                    v-if="state.settings"
+                    :label="tr('business.senderEmail')"
+                    :hint="tr('business.smtpSavedSender')"
                 >
-                    {{ tr('business.sendTestEmail') }}
-                </Button>
+                    <span class="break-all">{{ state.settings.from }}</span>
+                </SettingsField>
+                <SettingsField
+                    required
+                    :label="tr('business.testRecipient')"
+                    :hint="
+                        tr(
+                            dirty || !state.settings
+                                ? 'business.smtpSaveFirst'
+                                : 'business.sendUsingSavedSMTPSettings',
+                        )
+                    "
+                >
+                    <Input type="email" v-model:value.trim="email" />
+                </SettingsField>
+                <SettingsActions>
+                    <Button
+                        type="primary"
+                        :disabled="busy || dirty || !email || !state.settings"
+                        @click="submit('test')"
+                    >
+                        {{ tr('business.sendTestEmail') }}
+                    </Button>
+                </SettingsActions>
             </div>
         </template>
     </section>
@@ -363,5 +436,24 @@ section {
 
 fieldset {
     min-width: 0;
+}
+
+.mail {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+    min-width: 0;
+    max-width: none;
+    padding: 0 22px 24px;
+    margin: 0;
+}
+
+.mail :deep(.ant-tabs-nav) {
+    margin-bottom: 0;
+}
+
+@media (max-width: 640px) {
+    .mail {
+        padding: 0 14px 18px;
+    }
 }
 </style>

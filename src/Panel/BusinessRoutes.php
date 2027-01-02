@@ -24,8 +24,8 @@ final class BusinessRoutes
             $handler = $entry['controller'] ?? null;
             $policy = $entry['policy'] ?? null;
             $permission = $entry['permission'] ?? null;
-            if (! is_array($entry) || array_diff_key($entry, array_flip(['path', 'method', 'controller', 'policy', 'permission'])) ||
-                ! is_string($path) || strlen($path) > 120 || ! preg_match('~^[a-z][a-z0-9-]*(/[a-z][a-z0-9-]*)*(/\{record\})?$~D', $path)
+            if (! is_array($entry) || array_diff_key($entry, array_flip(['path', 'method', 'controller', 'policy', 'permission', 'rules'])) ||
+                ! is_array($entry['rules'] ?? []) || ! is_string($path) || strlen($path) > 120 || ! preg_match('~^[a-z][a-z0-9-]*(/[a-z][a-z0-9-]*)*(/\{record\})?$~D', $path)
                 || ! in_array($method, ['GET', 'POST'], true) || isset($routes[$method.' business/'.$path])
                 || ! is_string($permission) || ! isset($permissions[$permission])
                 || ! is_string($policy) || ! is_subclass_of($policy, BusinessPolicy::class) || ! (new ReflectionClass($policy))->isInstantiable()

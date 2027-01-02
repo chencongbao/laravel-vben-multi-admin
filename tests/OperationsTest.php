@@ -67,6 +67,42 @@ final class OperationsTest extends TestCase
         $this->postJson($this->base.$action, $payload)->assertStatus($status);
     }
 
+    public function test_rejected_fields_are_audited_without_values_or_writes(): void
+    {
+        $url = $this->base.'settings/edit';
+        $current = $this->read('settings');
+        $data = ['version' => $current['version'], 'welcome' => 'Control'];
+        foreach ([['page_size' => '20'], ['page_size' => 20.5], ['welcome' => ['invalid']], ['subject' => 'other'], ['secret' => 'audit-canary-48']] as $invalid) {
+            $this->postJson($url, $invalid + $data)->assertStatus(422);
+        }
+        $this->postJson($url.'?page=1', $data)->assertStatus(422);
+        $this->assertSame($current['version'], $this->read('settings')['version']);
+        $rows = DB::table('vma_events')->where(['panel' => 'console', 'endpoint' => 'manage/settings/edit', 'status' => 422])->get();
+        $this->assertCount(6, $rows);
+        $this->assertStringNotContainsString('audit-canary-48', $rows->toJson());
+    }
+
+    public function test_profile_fields_reject_nested_unknown_values_and_wrong_types(): void
+    {
+        $url = '/api/console/preferences/columns/save';
+        $column = ['field' => 'amount', 'visible' => true, 'width' => 120];
+        $input = ['page_key' => 'users', 'revision' => 0];
+        foreach ([['visible' => 'true'], ['width' => '120'], ['subject' => 'other'], ['width' => 999]] as $invalid) {
+            $this->postJson($url, $input + ['columns' => [$invalid + $column]])->assertStatus(422);
+        }
+        $this->postJson($url, $input + ['columns' => (object) []])->assertStatus(422);
+        $this->postJson('/api/console/logout', ['subject' => 'other'])->assertStatus(422);
+        $this->getJson('/api/console/me')->assertOk();
+    }
+
+    public function test_query_and_body_have_one_unambiguous_source(): void
+    {
+        foreach (['null', '{', '[1]', '{"x":1,"x":2}', '{"a":{"name":1,"na\\u006de":2}}'] as $raw) {
+            $this->call('POST', '/api/console/logout', [], [], [], ['CONTENT_TYPE' => 'application/json', 'HTTP_AUTHORIZATION' => 'Bearer '.$this->token], $raw)->assertStatus(422);
+        }
+        $this->getJson('/api/console/me')->assertOk();
+    }
+
     public function test_settings_scope_permissions_and_version(): void
     {
         $body = ['welcome' => '测试工作台', 'page_size' => 20, 'version' => $this->read('settings')['version'], 'reason' => '显示调整'];
@@ -171,7 +207,7 @@ final class OperationsTest extends TestCase
 
     private function smtpInput(): array
     {
-        return ['host' => 'smtp.example.test', 'port' => 465, 'username' => 'mail-user', 'secret' => 'sample-mail-secret', 'from' => 'sender@example.test', 'name' => 'Admin', 'enabled' => true, 'login' => 'console', 'password' => 'preview-only'];
+        return ['host' => 'smtp.example.test', 'port' => 465, 'username' => 'mail-user', 'secret' => 'sample-mail-secret', 'from' => 'sender@example.test', 'name' => 'Admin', 'login' => 'console', 'password' => 'preview-only'];
     }
 
     public function test_smtp_binding_and_recovery_delivery(): void
@@ -186,7 +222,9 @@ final class OperationsTest extends TestCase
             }
         };
         $this->app->instance(PanelMailer::class, $fake);
+        $this->assertFalse($this->read('smtp')['enabled']);
         $this->save('smtp/edit', $this->smtpInput());
+        $this->assertTrue($this->read('smtp')['enabled']);
         $this->assertArrayNotHasKey('secret', $this->read('smtp')['settings']);
         $this->assertStringNotContainsString('sample-mail-secret', DB::table('vma_smtp')->value('config'));
         $this->withHeader('Accept-Language', 'en-US');
@@ -217,10 +255,38 @@ final class OperationsTest extends TestCase
         }
     }
 
+    public function test_smtp_custom_ports_and_encryption(): void
+    {
+        foreach ([0, 65536, 1.5] as $port) {
+            $this->save('smtp/edit', ['port' => $port, 'encryption' => 'tls'] + $this->smtpInput(), 422);
+        }
+        $this->save('smtp/edit', ['encryption' => 'plain'] + $this->smtpInput(), 422);
+        foreach ([465 => 'tls', 587 => 'starttls', 2465 => 'starttls', 2525 => 'starttls'] as $port => $mode) {
+            $input = ['port' => $port] + $this->smtpInput();
+            if ($port > 587) {
+                $input['encryption'] = 'tls';
+            }
+            $this->save('smtp/edit', $input);
+            $saved = $this->read('smtp')['settings'];
+            $this->assertSame($port, $saved['port']);
+            $this->assertArrayNotHasKey('encryption', $saved);
+            $this->assertSame($mode, PanelMailer::effectiveEncryption($saved['port']));
+        }
+    }
+
+    public function test_smtp_automatic_mode(): void
+    {
+        $this->save('smtp/edit', ['port' => 25] + $this->smtpInput());
+        $this->assertArrayNotHasKey('encryption', $this->read('smtp')['settings']);
+        $this->assertSame('starttls', PanelMailer::effectiveEncryption(25));
+        $this->assertSame('starttls', PanelMailer::effectiveEncryption(2525));
+        $this->assertSame('tls', PanelMailer::effectiveEncryption(465));
+        $this->save('smtp/edit', ['port' => 2525, 'encryption' => 'auto'] + $this->smtpInput());
+    }
+
     public function test_smtp_isolation_and_validation(): void
     {
         $this->save('smtp/edit', ['host' => '127.0.0.1'] + $this->smtpInput(), 422);
-        $this->save('smtp/edit', ['port' => 25] + $this->smtpInput(), 422);
         $this->save('smtp/edit', ['password' => 'incorrect'] + $this->smtpInput(), 403);
         $this->save('smtp/edit', $this->smtpInput());
         $config = $this->smtpInput();

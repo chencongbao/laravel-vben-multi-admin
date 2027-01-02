@@ -71,9 +71,15 @@ final class PlatformConfiguration
         $request = $call->request;
         $target = $request->header('X-VMA-Target');
         $scope = $request->header('X-VMA-Scope');
+        if (count($request->headers->all('X-VMA-Target')) > 1 || count($request->headers->all('X-VMA-Scope')) > 1) {
+            throw new Denied('invalid_target');
+        }
         $registry = $call->registry->all();
         $actor = $call->access->context;
         $resource = str_starts_with($call->endpoint, 'manage/') ? explode('/', $call->endpoint)[1] : '';
+        if ($resource === 'smtp' && isset($registry['admin']) && ($target !== 'admin' || $scope !== 'global')) {
+            throw new Denied('missing_permission');
+        }
         $restricted = in_array($resource, ['menus', 'permissions', 'roles'], true);
         if ($target === null && $scope === null) {
             if ($restricted && (isset($registry['admin']) || $call->access->panel['user_type'] !== 1) && ! self::authorized($call)) {
@@ -91,7 +97,7 @@ final class PlatformConfiguration
             throw new Denied('missing_permission');
         }
         if ($scope === 'global') {
-            if ($target !== 'admin' || $resource !== 'settings') {
+            if ($target !== 'admin' || ! in_array($resource, ['settings', 'smtp'], true)) {
                 throw new Denied('invalid_target');
             }
             $details['global_settings'] = true;
@@ -110,6 +116,10 @@ final class PlatformConfiguration
             throw new Denied('missing_permission');
         }
         if ($resource === 'protection') {
+            if ($call->endpoint === 'manage/protection/edit' && $request->json('panel_id') !== $target) {
+                throw new Denied('invalid_target');
+            }
+
             return $call;
         }
         $subjects = self::subjects($call, $panel);

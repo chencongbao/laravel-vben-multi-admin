@@ -6,6 +6,7 @@ import { $t } from '@vben/locales';
 
 import { activeLocale } from './languages';
 import { panel } from './panel';
+import { validRequest } from './requestContract';
 import { activate, resetNavigation } from './router';
 const limited = ref(false);
 const otp = ref('');
@@ -160,6 +161,8 @@ async function api<T>(
     target?: { id: string; scope?: string },
 ): Promise<T> {
     const now = epoch;
+    if (!validRequest(endpoint, body))
+        throw new Error($t('business.invalidInput'));
     const res = await fetch(panel.api_prefix + '/' + endpoint, {
         signal,
         method: body ? 'POST' : 'GET',

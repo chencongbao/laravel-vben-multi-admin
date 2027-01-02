@@ -88,6 +88,7 @@ final class Manager
         }
         $form = $verb === 'read' ? ($ops ? Requests\Browse::class : Requests\ListBrowse::class) : self::FORMS[$operation];
         $catalog = in_array($resource, ['permissions', 'menus'], true);
+        $data = (new $form)->checked($request, $catalog);
         $targets = [];
         if ($catalog) {
             $registry = app(Registry::class)->all();
@@ -95,8 +96,7 @@ final class Manager
                 throw new Denied('missing_permission');
             }
             $targets = $this->superAdmin ? $registry : [$this->ctx->panel => $this->panel];
-            $input = $request->isMethod('post') ? $request->json()->all() : $request->query->all();
-            $key = array_key_exists('target_panel', $input) ? $input['target_panel'] : $this->ctx->panel;
+            $key = $data['target_panel'] ?? $this->ctx->panel;
             if (! is_string($key) || ! isset($targets[$key]) || ! ($targets[$key]['modules']['management'] ?? true)) {
                 throw new Denied('invalid_target');
             }
@@ -108,7 +108,6 @@ final class Manager
             $this->version = hash('sha256', json_encode([$this->version, $key, $resource, $this->panel['catalog']], JSON_THROW_ON_ERROR));
         }
         $access = new ManagementAccess($this->ctx, $this->panel, $this->directory, $this->superAdmin, $this->ordinary, $this->scope, $this->version, $this->remote, $details);
-        $data = (new $form)->checked($request, $catalog);
         if ($verb === 'read') {
             if ($ops) {
                 $result = $ops->browse($data);
@@ -163,7 +162,9 @@ final class Manager
             throw new Denied('invalid_target', 422);
         }
         $this->meta['target'] = $target;
-        $this->meta['reason'] = $data['reason'];
+        if (isset($data['reason'])) {
+            $this->meta['reason'] = $data['reason'];
+        }
         if (! hash_equals($this->version, $data['version'])) {
             throw new Denied('stale_form', 409);
         }

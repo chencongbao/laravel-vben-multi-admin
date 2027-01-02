@@ -67,7 +67,7 @@ final class MailCenter
             throw new Denied('mailbox_unavailable', 503);
         }
         $data = ProfileRequest::check($request, $endpoint);
-        $config = PanelMailer::config($scope);
+        $config = PanelMailer::deliveryConfig($scope);
         $version = hash('sha256', json_encode([$resource, $ctx, Catalog::revision($scope)], JSON_THROW_ON_ERROR));
         if ($action === 'read') {
             $details['count'] = 1;

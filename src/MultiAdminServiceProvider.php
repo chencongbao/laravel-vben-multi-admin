@@ -5,9 +5,12 @@ namespace Chencongbao\LaravelVbenMultiAdmin;
 use Chencongbao\Foundation\Contracts\ClientIpResolver;
 use Chencongbao\Foundation\FoundationServiceProvider;
 use Chencongbao\LaravelVbenMultiAdmin\Contracts\IdentityProvider;
+use Chencongbao\LaravelVbenMultiAdmin\Http\Requests\InputContract;
 use Chencongbao\LaravelVbenMultiAdmin\Panel\Registry;
 use Chencongbao\LaravelVbenMultiAdmin\Security\PruneSecurity;
+use Illuminate\Contracts\Validation\ValidatesWhenResolved;
 use Illuminate\Database\Eloquent\Relations\Relation;
+use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\ServiceProvider;
 use LogicException;
 use Spatie\Activitylog\ActivitylogServiceProvider;
@@ -42,6 +45,14 @@ final class MultiAdminServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        // Laravel has authorized and validated the native FormRequest at this point.
+        $this->app->booted(function (): void {
+            $this->app->afterResolving(ValidatesWhenResolved::class, static function ($form): void {
+                if ($form instanceof FormRequest && $form->attributes->has(Services\Business\DataScope::class)) {
+                    InputContract::checkShape($form->all(), $form->validated());
+                }
+            });
+        });
         // Keep existing Sanctum tokens and second-factor identity hashes valid.
         $legacy = self::LEGACY_USER;
         if (! Relation::getMorphedModel($legacy) && ! in_array(Models\Management\User::class, Relation::morphMap(), true)) {

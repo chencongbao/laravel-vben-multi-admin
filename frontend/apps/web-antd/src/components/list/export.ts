@@ -17,7 +17,10 @@ export async function exportCurrentPage(
 ) {
     if (ids.length === 0) return;
     const { items } = await api<{ items: Record<string, Cell>[] }>(
-        url + '&export_ids=' + encodeURIComponent(ids.join(',')),
+        url +
+            (url.includes('?') ? '&' : '?') +
+            'export_ids=' +
+            encodeURIComponent(ids.join(',')),
     );
     if (items.length !== ids.length) throw new Error($t('business.conflict'));
     const lines = [

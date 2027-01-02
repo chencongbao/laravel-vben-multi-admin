@@ -3,7 +3,9 @@
 namespace Chencongbao\LaravelVbenMultiAdmin\Services\Security;
 
 use Chencongbao\LaravelVbenMultiAdmin\Http\BrowserSession;
+use Chencongbao\LaravelVbenMultiAdmin\Http\Requests\InputContract;
 use Chencongbao\LaravelVbenMultiAdmin\Management\Denied;
+use Chencongbao\LaravelVbenMultiAdmin\Services\Auth\CaptchaTrigger;
 use Chencongbao\LaravelVbenMultiAdmin\Services\Auth\LoginCaptcha;
 use Chencongbao\LaravelVbenMultiAdmin\Services\Logs\LoginBlacklist;
 use Chencongbao\LaravelVbenMultiAdmin\Services\Settings\LoginPolicy;
@@ -31,6 +33,7 @@ final class RequestProtection
         if (str_starts_with($endpoint, 'security/') && $request->isMethod('post') && ! RateLimiter::attempt('vma:factor:'.$panelId.':'.$clientIp, $limits['factor'], fn () => true, 60)) {
             throw new Denied('rate_limited', 429);
         }
+        InputContract::transport($request);
         if ($endpoint === 'login') {
             $event['ip'] = LoginBlacklist::ip($clientIp);
             if (LoginBlacklist::manuallyBlocked($panelId, $event['ip']) || ! $panel['security']['profile']::allowsLoginFrom($panelId, $event['ip'])) {
@@ -42,10 +45,11 @@ final class RequestProtection
             $panel['require_totp'] = $policy['require_totp'];
             $request->attributes->set('vma.policy', $policy);
         }
-        if ($endpoint === 'login' && isset($policy) && ! $policy['enabled'] && $request->json('otp') !== null && $request->json('captcha_token') === null) {
+        $required = $endpoint === 'login' && isset($policy) && CaptchaTrigger::required($panelId, $event['ip'], $policy);
+        if ($endpoint === 'login' && isset($policy) && ! $required && $request->json('otp') !== null && $request->json('captcha_token') === null) {
             throw new Denied('otp_challenge_required', 428);
         }
-        if ($endpoint === 'login' && ($panel['login_captcha'] ?? false) === true && isset($policy) && ($policy['enabled'] || $request->json('captcha_token') !== null)) {
+        if ($endpoint === 'login' && ($panel['login_captcha'] ?? false) === true && isset($policy) && ($required || $request->json('captcha_token') !== null)) {
             app(LoginCaptcha::class)->verify($request, $panelId);
             $details['captcha'] = true;
         }

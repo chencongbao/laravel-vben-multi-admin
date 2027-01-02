@@ -8,7 +8,6 @@ import { $t as tr } from '@vben/locales';
 import Blacklist from './Blacklist.vue';
 import BlockPolicy from './BlockPolicy.vue';
 import BrandSettings from './BrandSettings.vue';
-import MailCenter from './MailCenter.vue';
 import Management from './Management.vue';
 import Operations from './Operations.vue';
 import { panel } from './panel';
@@ -44,8 +43,7 @@ const accessTab = (key: string) =>
     permissions.value.includes(panel.id + '.manage.' + key + '.read');
 const lastSetting = history.state?.vmaSetting;
 const setting = ref(
-    ['brand', 'security', 'smtp'].includes(lastSetting) &&
-        accessTab(lastSetting)
+    ['brand', 'security'].includes(lastSetting) && accessTab(lastSetting)
         ? lastSetting
         : 'general',
 );
@@ -83,7 +81,6 @@ function saved(value: string) {
                               },
                           ]
                         : []),
-                    { key: 'smtp', name: tr('business.smtpSettings') },
                 ].filter((t) => t.key === 'general' || accessTab(t.key))"
                 :key="t.key"
                 class="py-3"
@@ -119,14 +116,6 @@ function saved(value: string) {
                 setting === 'brand' &&
                 permissions.includes(`${me.panel}.manage.brand.read`)
             "
-        />
-        <MailCenter
-            v-else-if="
-                section === 'settings' &&
-                setting === 'smtp' &&
-                permissions.includes(`${me.panel}.manage.smtp.read`)
-            "
-            smtp
         />
         <Blacklist v-else-if="route.meta.module === 'blacklist'" />
         <Security

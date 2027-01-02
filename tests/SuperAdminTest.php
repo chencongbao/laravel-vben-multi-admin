@@ -9,6 +9,7 @@ use Chencongbao\LaravelVbenMultiAdmin\Services\Logs\ActivityLogService;
 use Chencongbao\LaravelVbenMultiAdmin\Services\Management\Catalog;
 use Chencongbao\LaravelVbenMultiAdmin\Services\Management\PanelStore;
 use Chencongbao\LaravelVbenMultiAdmin\Services\Management\RoleLinks;
+use Chencongbao\LaravelVbenMultiAdmin\Services\Settings\PanelMailer;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -200,7 +201,7 @@ final class SuperAdminTest extends TestCase
     {
         $login = '/api/admin/login';
         $root = $this->postJson($login, ['username' => 'cmsadmin', 'password' => 'test-super'])->assertOk()->json('token');
-        $this->withToken($root)->postJson('/api/admin/manage/protection/edit', ['panel_id' => 'admin', 'enabled' => true, 'threshold' => 2, 'minutes' => 10, 'durations' => [30, 360, 1440], 'revision' => 0, 'reason' => 'test'])->assertOk();
+        $this->withToken($root)->postJson('/api/admin/manage/protection/edit', ['panel_id' => 'admin', 'enabled' => true, 'threshold' => 2, 'minutes' => 10, 'durations' => [30, 360, 1440], 'revision' => 0])->assertOk();
         $this->withServerVariables(['REMOTE_ADDR' => '192.0.2.55']);
         for ($i = 0; $i < 2; $i++) {
             $this->postJson($login, ['username' => 'admin', 'password' => 'incorrect'])->assertUnauthorized();
@@ -466,10 +467,19 @@ final class SuperAdminTest extends TestCase
         $this->getJson($url.'settings/read', ['X-VMA-Target' => 'admin'])->assertForbidden();
         $global = ['X-VMA-Target' => 'admin', 'X-VMA-Scope' => 'global'];
         $this->getJson($url.'settings/read', $global)->assertForbidden();
+        $this->getJson($url.'smtp/read', $global)->assertForbidden();
         $profile = $this->withToken($root)->getJson('/api/admin/me')->assertOk()->json();
         $this->getJson($url.'settings/read', ['X-VMA-Target' => 'shop'] + $global)->assertForbidden();
+        $this->getJson($url.'smtp/read')->assertForbidden();
+        $this->getJson($url.'smtp/read', ['X-VMA-Target' => 'shop'] + $global)->assertForbidden();
+        $mailVersion = $this->getJson($url.'smtp/read', $global)->assertOk()->json('version');
+        $mail = ['host' => 'smtp.example.test', 'port' => 465, 'username' => 'example', 'secret' => bin2hex(random_bytes(12)), 'from' => 'sender@example.test', 'name' => 'Sender', 'enabled' => false, 'version' => $mailVersion];
+        $this->postJson($url.'smtp/edit', $mail, $global)->assertOk();
+        $this->postJson($url.'smtp/edit', $mail, $global)->assertStatus(409);
+        $this->getJson($url.'smtp/read', $global)->assertJsonPath('enabled', true)->assertJsonMissingPath('settings.secret')->assertJsonPath('settings.host', 'smtp.example.test');
+        $this->assertSame('smtp.example.test', PanelMailer::deliveryConfig(Catalog::scope('shop', 'example'))['host']);
         $globalVersion = $this->getJson($url.'settings/read', $global)->assertOk()->json('version');
-        $defaults = ['welcome' => 'Global welcome', 'version' => $globalVersion, 'reason' => 'Global default'];
+        $defaults = ['welcome' => 'Global welcome', 'version' => $globalVersion];
         $this->postJson($url.'settings/edit', $defaults)->assertStatus(409);
         $this->postJson($url.'settings/edit', $defaults, $global)->assertOk();
         $this->postJson($url.'settings/edit', $defaults, $global)->assertStatus(409);

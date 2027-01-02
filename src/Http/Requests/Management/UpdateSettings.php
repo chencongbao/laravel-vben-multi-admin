@@ -6,6 +6,6 @@ final class UpdateSettings extends Input
 {
     public function rules(): array
     {
-        return ['welcome' => self::LABEL, 'page_size' => 'sometimes|integer:strict|in:10,20,50'];
+        return ['reason' => ['sometimes', ...self::LABEL], 'welcome' => self::LABEL, 'page_size' => 'sometimes|integer:strict|in:10,20,50'];
     }
 }

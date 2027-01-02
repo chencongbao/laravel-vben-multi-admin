@@ -16,7 +16,7 @@ use Illuminate\Support\Str;
 
 final class LoginPolicy
 {
-    private const DEFAULTS = ['enabled' => true, 'risk' => true, 'require_totp' => false, 'mode' => 'random', 'types' => ['SLIDER_V2', 'CURVE2', 'ROTATE', 'PUZZLE'], 'ttl' => 90, 'proof_ttl' => 120, 'failures' => 5, 'minutes' => 10];
+    private const DEFAULTS = ['enabled' => true, 'trigger' => 'always', 'risk' => true, 'require_totp' => false, 'mode' => 'random', 'types' => ['SLIDER_V2', 'CURVE2', 'ROTATE', 'PUZZLE'], 'ttl' => 90, 'proof_ttl' => 120, 'failures' => 5, 'minutes' => 10];
 
     public static function scope(string $id): string
     {
@@ -42,7 +42,7 @@ final class LoginPolicy
         return ['version' => $row->version ?? 'initial'] + $policy;
     }
 
-    public static function handle(Request $r, array $p, Context $ctx, Factors $factor, IdentityProvider $identity, string $endpoint, array &$event, array &$details): array
+    public static function handle(Request $r, array $p, Context $ctx, Factors $factor, IdentityProvider $identity, string $endpoint, array &$event, array &$details, bool $canConfigureCaptcha = false): array
     {
         $edit = $endpoint === 'manage/security/edit';
         $prefix = $ctx->panel.'.manage.';
@@ -53,11 +53,36 @@ final class LoginPolicy
         if (strlen($r->getContent()) > 131072) {
             throw new Denied('invalid_size', 422);
         }
-        $input = SettingsRequest::check($r, $endpoint);
+        $captchaOnly = $edit && ! array_key_exists('require_totp', $r->json()->all());
+        if ($captchaOnly && ! $canConfigureCaptcha) {
+            throw new Denied('missing_permission');
+        }
+        $totpOnly = $edit && ! $captchaOnly && ! array_key_exists('enabled', $r->json()->all());
+        $rules = $captchaOnly ? 'manage/security/captcha-only' : $endpoint;
+        $input = SettingsRequest::check($r, $totpOnly ? 'manage/security/totp-only' : $rules);
         $current = self::read($p);
         $meta = ['available' => self::available($p), 'mandatory' => $p['require_totp']];
         if ($endpoint === 'manage/security/read') {
             return $current + $meta;
+        }
+        if ($totpOnly) {
+            $input += $current;
+        }
+        if ($captchaOnly) {
+            $input['require_totp'] = $current['require_totp'];
+        }
+        if ($edit) {
+            $input['trigger'] ??= $current['trigger'];
+        }
+        if (! $canConfigureCaptcha) {
+            if (! $edit) {
+                throw new Denied('missing_permission');
+            }
+            foreach (array_keys(self::DEFAULTS) as $field) {
+                if ($field !== 'require_totp' && $current[$field] !== $input[$field]) {
+                    throw new Denied('missing_permission');
+                }
+            }
         }
         if (! $edit) {
             if (! RateLimiter::attempt('vma:preview:'.$ctx->panel.':'.$ctx->account, 60, fn () => true, 60)) {
@@ -75,16 +100,20 @@ final class LoginPolicy
         if (array_diff($input['types'], $meta['available']) || ($input['mode'] === 'fixed' && count($input['types']) !== 1) || ($input['mode'] === 'smart' && ! $input['risk']) || ($p['require_totp'] && ! $input['require_totp'])) {
             throw new Denied('invalid_policy', 422);
         }
-        if (RateLimiter::tooManyAttempts('vma:otp:'.$ctx->panel.':'.$ctx->account, 5)) {
-            throw new Denied('rate_limited', 429);
+        if (! $captchaOnly && ! $totpOnly) {
+            if (RateLimiter::tooManyAttempts('vma:otp:'.$ctx->panel.':'.$ctx->account, 5)) {
+                throw new Denied('rate_limited', 429);
+            }
+            $factor->reauthenticate($identity, $input);
         }
-        $factor->reauthenticate($identity, $input);
         $content = array_intersect_key($input, self::DEFAULTS);
         $version = (string) Str::uuid();
         Models\Settings\LoginPolicy::query()->toBase()->updateOrInsert(['scope' => self::scope($ctx->panel)], ['version' => $version, 'content' => json_encode($content, JSON_THROW_ON_ERROR)]);
         $details['before'] = $current;
         $details['after'] = ['version' => $version] + $content;
-        $details['reason'] = $input['reason'];
+        if (! $captchaOnly && ! $totpOnly) {
+            $details['reason'] = $input['reason'];
+        }
 
         return $details['after'] + $meta;
     }

@@ -4,10 +4,12 @@ import { computed, onMounted, ref } from 'vue';
 import { $t as tr } from '@vben/locales';
 import { preferences } from '@vben/preferences';
 
-import { Alert, Button, Input, InputPassword } from 'ant-design-vue';
+import { Alert, Button, Input } from 'ant-design-vue';
 
 import { refreshBrand } from './branding';
 import { initials, makeLogo } from './brandLogo';
+import SettingsField from './components/settings/SettingsField.vue';
+import SettingsFooter from './components/settings/SettingsFooter.vue';
 import { languages } from './languages';
 import { loginName } from './loginLocale';
 import {
@@ -18,7 +20,7 @@ import {
     panel,
 } from './panel';
 import { usePlatform } from './platform';
-import { permissions, username } from './session';
+import { permissions } from './session';
 const { api, target } = usePlatform();
 
 const appName = ref('');
@@ -28,10 +30,6 @@ const editable = computed(() =>
 const busy = ref(false);
 const draft = ref<Brand>();
 const error = ref('');
-const factor = ref(false);
-const otp = ref('');
-const password = ref('');
-const reason = ref('');
 const success = ref('');
 const texts = computed(
     () =>
@@ -98,22 +96,15 @@ const assets = computed(
         ] as const,
 );
 async function read() {
-    error.value =
-        success.value =
-        password.value =
-        otp.value =
-        reason.value =
-            '';
+    error.value = success.value = '';
     busy.value = true;
     try {
-        const [data, status] = await Promise.all([
-            api<Brand & { app_name: string }>('manage/brand/read'),
-            api<{ enabled: boolean }>('security/status'),
-        ]);
+        const data = await api<Brand & { app_name: string }>(
+            'manage/brand/read',
+        );
         const { app_name, ...fields } = data;
         appName.value = app_name;
         draft.value = fields;
-        factor.value = status.enabled;
     } catch (error_) {
         error.value = (error_ as Error).message;
     } finally {
@@ -177,20 +168,14 @@ async function save() {
         const data = await api<Brand>('manage/brand/edit', {
             ...draft.value,
             ...legacyFields(draft.value.translations ?? {}),
-            login: username.value,
-            password: password.value,
-            reason: reason.value,
-            ...(factor.value ? { otp: otp.value } : {}),
         });
         draft.value = structuredClone(data);
         if (!target || target.id === panel.id) await refreshBrand(data);
         success.value = tr('business.brandUpdated');
-        reason.value = '';
     } catch (error_) {
         error.value = (error_ as Error).message;
     } finally {
         busy.value = false;
-        password.value = otp.value = '';
     }
 }
 </script>
@@ -214,24 +199,26 @@ async function save() {
         <Alert v-if="error" type="error" show-icon :message="error" />
         <Alert v-if="success" type="success" show-icon :message="success" />
         <form v-if="draft" @submit.prevent="save">
-            <fieldset :disabled="!editable || busy" class="grid gap-5">
-                <div
-                    v-if="draft.translations"
-                    class="grid gap-4 md:grid-cols-2"
-                >
+            <fieldset :disabled="!editable || busy" class="grid gap-[18px]">
+                <div v-if="draft.translations" class="grid min-w-0 gap-[18px]">
                     <template
                         v-for="[k, name, hint, max, extended] in texts"
                         :key="k"
                     >
-                        <label
+                        <SettingsField
                             v-for="[code, language] in languages"
                             :key="code"
+                            :label="`${name} · ${language.label}`"
+                            :hint="
+                                k === 'brand' && language.legacy === ''
+                                    ? tr('business.helpBrand')
+                                    : hint
+                            "
+                            :required="k === 'brand' && language.legacy === ''"
                         >
-                            {{ name }} · {{ language.label }}
                             <Input
                                 v-if="draft.translations[code]"
                                 v-model:value="draft.translations[code]![k]"
-                                :placeholder="hint"
                                 :maxlength="
                                     language.legacy === '' ? max : extended
                                 "
@@ -239,19 +226,21 @@ async function save() {
                                     k === 'brand' && language.legacy === ''
                                 "
                             />
-                        </label>
+                        </SettingsField>
                     </template>
                 </div>
-                <label class="flex items-center gap-3">
-                    {{ tr('business.defaultThemeColor') }}
+                <SettingsField
+                    compact
+                    :label="tr('business.defaultThemeColor')"
+                    :hint="tr('business.helpTheme')"
+                >
                     <input
                         type="color"
                         v-model="draft.color"
                         class="cursor-pointer"
                     />
                     {{ draft.color }}
-                </label>
-
+                </SettingsField>
                 <section class="grid gap-4 border-t pt-5">
                     <h3 class="font-medium">{{ tr('business.logoStyle') }}</h3>
                     <div class="grid gap-3 md:grid-cols-3">
@@ -292,23 +281,26 @@ async function save() {
                     </div>
                     <div
                         v-if="draft.logo_mode !== 'custom'"
-                        class="flex flex-wrap items-center gap-5"
+                        class="grid gap-[18px]"
                     >
-                        <label
+                        <SettingsField
                             v-if="draft.logo_mode === 'initials'"
-                            class="flex items-center gap-3"
+                            :label="tr('business.logoText')"
+                            :hint="tr('business.enter13LettersOrDigits')"
                         >
-                            {{ tr('business.logoText') }}
                             <Input
-                                style="width: 150px"
                                 v-model:value.trim="draft.logo_text"
                                 :maxlength="3"
                                 :placeholder="
                                     tr('business.auto') + initials(previewName)
                                 "
                             />
-                        </label>
-                        <label class="flex items-center gap-2">
+                        </SettingsField>
+                        <SettingsField
+                            compact
+                            :label="tr('business.useThemeColor')"
+                            :hint="tr('business.helpLogoTheme')"
+                        >
                             <input
                                 type="checkbox"
                                 :checked="!draft.logo_color"
@@ -318,21 +310,17 @@ async function save() {
                                         : draft.color
                                 "
                             />
-                            {{ tr('business.useThemeColor') }}
-                        </label>
-
-                        <label
+                        </SettingsField>
+                        <SettingsField
                             v-if="draft.logo_color"
-                            class="flex items-center gap-2"
+                            compact
+                            :label="tr('business.customColor')"
+                            :hint="tr('business.helpLogoColor')"
                         >
-                            {{ tr('business.customColor') }}
                             <input type="color" v-model="draft.logo_color" />
                             {{ draft.logo_color }}
-                        </label>
+                        </SettingsField>
                     </div>
-                    <p class="text-xs text-muted-foreground">
-                        {{ tr('business.enter13LettersOrDigits') }}
-                    </p>
                 </section>
                 <div
                     class="grid gap-4"
@@ -385,51 +373,9 @@ async function save() {
                     {{ tr('business.pngJPEGOrWebPUpTo') }}
                 </p>
                 <template v-if="editable">
-                    <div class="grid gap-4 border-t pt-5 md:grid-cols-2">
-                        <label>
-                            {{ tr('business.reasonForChange') }}
-                            <Input
-                                required
-                                v-model:value.trim="reason"
-                                :maxlength="64"
-                                :placeholder="
-                                    tr('business.exampleUpdateLoginBranding')
-                                "
-                            />
-                        </label>
-                        <label>
-                            {{ tr('business.accountPassword') }}
-                            <InputPassword
-                                required
-                                autocomplete="current-password"
-                                v-model:value="password"
-                            />
-                        </label>
-                        <label v-if="factor">
-                            {{ tr('business.googleAuthenticatorCode') }}
-                            <Input
-                                required
-                                autocomplete="one-time-code"
-                                :maxlength="6"
-                                v-model:value="otp"
-                            />
-                        </label>
-                    </div>
-                    <div class="flex items-center gap-4">
-                        <Button
-                            type="primary"
-                            html-type="submit"
-                            :loading="busy"
-                        >
-                            {{ tr('business.saveBranding') }}
-                        </Button>
-                        <span v-if="error" class="text-destructive">
-                            {{ error }}
-                        </span>
-                        <span v-if="success" class="text-primary">
-                            {{ success }}
-                        </span>
-                    </div>
+                    <SettingsFooter submit :busy="busy">
+                        {{ tr('business.saveBranding') }}
+                    </SettingsFooter>
                 </template>
             </fieldset>
         </form>

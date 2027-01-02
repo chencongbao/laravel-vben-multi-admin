@@ -7,13 +7,25 @@ import { $t } from '@vben/locales';
 import { Select } from 'ant-design-vue';
 
 import Business from './Business.vue';
+import MailCenter from './MailCenter.vue';
 import Operations from './Operations.vue';
-import { api, me, permissions, refresh } from './session';
-const globalApi: typeof api = (endpoint, body, signal) =>
-    api(endpoint, body, signal, { id: 'admin', scope: 'global' });
+import { providePlatform } from './platform';
+import SecuritySettings from './SecuritySettings.vue';
+import { api, me, permissions } from './session';
+// A welcome edit does not change grants. Only reload the effective value.
+async function updateWelcome() {
+    const current = me.value;
+    if (!current) return;
+    const info = await api<{ welcome?: null | string }>('me').catch(() => null);
+    if (info && current === me.value) current.welcome = info.welcome;
+}
 const route = useRoute();
 const target = computed(() =>
     me.value?.platform?.find((p) => p.id === route.meta.platformTarget),
+);
+const globalApi = providePlatform(
+    route.meta.module === 'captcha' ? undefined : target.value,
+    'global',
 );
 const multiple = computed(
     () =>
@@ -39,7 +51,22 @@ watch(
             panel="admin"
             :grants="permissions"
             :api="globalApi"
-            @saved="refresh"
+            @saved="updateWelcome"
+        />
+    </div>
+    <div v-else-if="target && route.meta.module === 'smtp'" class="p-4">
+        <MailCenter
+            v-if="permissions.includes('admin.manage.smtp.read')"
+            smtp
+        />
+    </div>
+    <div v-else-if="target && route.meta.module === 'captcha'" class="p-4">
+        <SecuritySettings
+            v-if="
+                target.captcha &&
+                permissions.includes('admin.manage.security.read')
+            "
+            captcha-only
         />
     </div>
     <div v-else-if="target">

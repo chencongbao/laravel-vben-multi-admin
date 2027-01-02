@@ -3,21 +3,18 @@ import { computed, onMounted, ref } from 'vue';
 
 import { $t as tr } from '@vben/locales';
 
-import {
-    Alert,
-    Button,
-    Input,
-    InputNumber,
-    InputPassword,
-    message,
-    Switch,
-} from 'ant-design-vue';
+import { Alert, Button, message, Select, Switch, Tabs } from 'ant-design-vue';
 
+import SettingsActions from './components/settings/SettingsActions.vue';
+import SettingsField from './components/settings/SettingsField.vue';
+import SettingsFooter from './components/settings/SettingsFooter.vue';
+import SettingsNumber from './components/settings/SettingsNumber.vue';
 import LoginChallenge from './LoginChallenge.vue';
 import { loginName } from './loginLocale';
 import { panel } from './panel';
 import { usePlatform } from './platform';
-import { permissions, username } from './session';
+import { permissions } from './session';
+const props = defineProps<{ captchaOnly?: boolean }>();
 const { api } = usePlatform();
 
 type Policy = {
@@ -30,17 +27,26 @@ type Policy = {
     proof_ttl: number;
     require_totp: boolean;
     risk: boolean;
+    trigger: 'after_failure' | 'always';
     ttl: number;
     types: string[];
     version: string;
 };
 const busy = ref(false);
 const error = ref('');
-const factor = ref(false);
-const otp = ref('');
-const password = ref('');
 const policy = ref<Policy>();
-const reason = ref('');
+const tab = ref('basic');
+const original = ref('');
+const dirty = computed(
+    () => !!policy.value && JSON.stringify(policy.value) !== original.value,
+);
+function clearInputs() {
+    error.value = '';
+}
+function reset() {
+    if (original.value) policy.value = JSON.parse(original.value);
+    clearInputs();
+}
 const dialog = ref<InstanceType<typeof LoginChallenge>>();
 const edit = computed(() =>
     permissions.value.includes(panel.id + '.manage.security.edit'),
@@ -82,14 +88,11 @@ const fields = computed(
 );
 async function read() {
     busy.value = true;
-    error.value = reason.value = password.value = otp.value = '';
+    error.value = '';
     try {
-        const [data, status] = await Promise.all([
-            api<Policy>('manage/security/read'),
-            api<{ enabled: boolean }>('security/status'),
-        ]);
+        const data = await api<Policy>('manage/security/read');
         policy.value = data;
-        factor.value = status.enabled;
+        original.value = JSON.stringify(data);
     } catch (error_) {
         error.value = (error_ as Error).message;
     } finally {
@@ -114,36 +117,53 @@ async function preview(key: string) {
         message.success(names.value[key] + tr('business.passed'));
 }
 async function save() {
-    if (!edit.value || busy.value || !policy.value) return;
+    if (
+        !edit.value ||
+        busy.value ||
+        !policy.value ||
+        (props.captchaOnly && !dirty.value)
+    )
+        return;
     busy.value = true;
     error.value = '';
     const {
         available: _available,
         mandatory: _mandatory,
+        require_totp,
         ...data
     } = policy.value;
     try {
-        policy.value = await api<Policy>('manage/security/edit', {
-            ...data,
-            reason: reason.value,
-            login: username.value,
-            password: password.value,
-            ...(factor.value ? { otp: otp.value } : {}),
-        });
-        reason.value = '';
+        policy.value = await api<Policy>(
+            'manage/security/edit',
+            props.captchaOnly ? data : { version: data.version, require_totp },
+        );
+        original.value = JSON.stringify(policy.value);
+        clearInputs();
         message.success(tr('business.securitySettingsSaved'));
     } catch (error_) {
         error.value = (error_ as Error).message;
     } finally {
         busy.value = false;
-        otp.value = password.value = '';
     }
 }
 </script>
 <template>
-    <LoginChallenge ref="dialog" />
-    <form class="card-box grid gap-5 p-6" @submit.prevent="save">
-        <header class="flex items-center justify-between">
+    <LoginChallenge v-if="captchaOnly" ref="dialog" />
+    <header v-if="captchaOnly" class="card-box mb-3 px-5 py-4">
+        <h2 class="text-lg font-semibold">
+            {{ tr('business.behaviorCaptcha') }}
+        </h2>
+    </header>
+    <form
+        class="card-box grid min-w-0 gap-[18px]"
+        :class="captchaOnly ? 'captcha-form px-4 pb-6 sm:px-[22px]' : 'p-6'"
+        @submit.prevent="save"
+    >
+        <Tabs v-if="captchaOnly" v-model:active-key="tab" class="min-w-0">
+            <Tabs.TabPane key="basic" :tab="tr('business.captchaBasic')" />
+            <Tabs.TabPane key="types" :tab="tr('business.captchaTypes')" />
+        </Tabs>
+        <header v-else class="flex items-center justify-between">
             <div>
                 <h2 class="text-lg font-semibold">
                     {{ tr('business.signInSecurity') }}
@@ -158,176 +178,212 @@ async function save() {
             </Button>
         </header>
         <template v-if="policy">
-            <div class="flex flex-wrap gap-6 border-t pt-4">
-                <label>
-                    <Switch
-                        v-model:checked="policy.enabled"
-                        :disabled="!edit || busy"
-                    />
-                    {{ tr('business.behaviorVerification') }}
-                </label>
-                <label>
-                    <Switch
-                        v-model:checked="policy.risk"
-                        :disabled="!edit || busy || policy.mode === 'smart'"
-                    />
-                    {{ tr('business.gestureAnalysis') }}
-                </label>
-                <label>
+            <div
+                v-show="!captchaOnly || tab === 'basic'"
+                class="grid gap-[18px]"
+                :class="{ 'border-t pt-4': !captchaOnly }"
+            >
+                <template v-if="captchaOnly">
+                    <SettingsField
+                        compact
+                        :label="tr('business.enableCaptcha')"
+                        :hint="
+                            tr(
+                                policy.enabled
+                                    ? 'business.helpCaptcha'
+                                    : 'business.signInWillSkipBehaviorVerification',
+                            )
+                        "
+                    >
+                        <Switch
+                            v-model:checked="policy.enabled"
+                            :disabled="!edit || busy"
+                        />
+                    </SettingsField>
+                    <SettingsField
+                        v-if="policy.enabled"
+                        :label="tr('business.captchaTrigger')"
+                        :hint="
+                            tr(
+                                policy.trigger === 'always'
+                                    ? 'business.alwaysHint'
+                                    : 'business.failureHint',
+                            )
+                        "
+                    >
+                        <Select
+                            v-model:value="policy.trigger"
+                            :disabled="!edit || busy"
+                            :options="[
+                                {
+                                    label: tr('business.alwaysCaptcha'),
+                                    value: 'always',
+                                },
+                                {
+                                    label: tr('business.failedCaptcha'),
+                                    value: 'after_failure',
+                                },
+                            ]"
+                        />
+                    </SettingsField>
+                    <SettingsField
+                        compact
+                        :label="tr('business.gestureAnalysis')"
+                        :hint="
+                            tr(
+                                policy.risk
+                                    ? 'business.helpRisk'
+                                    : 'business.disablingAnalysisTurnsOffGestureScoring',
+                            )
+                        "
+                    >
+                        <Switch
+                            v-model:checked="policy.risk"
+                            :disabled="!edit || busy || policy.mode === 'smart'"
+                        />
+                    </SettingsField>
+                </template>
+                <SettingsField
+                    v-else
+                    compact
+                    :label="tr('business.requireGoogleTwoFactorAuthentication')"
+                    :hint="tr('business.helpTotp')"
+                >
                     <Switch
                         v-model:checked="policy.require_totp"
                         :disabled="!edit || busy || policy.mandatory"
                     />
-                    {{ tr('business.requireGoogleTwoFactorAuthentication') }}
-                </label>
+                </SettingsField>
             </div>
             <Alert
-                v-if="!policy.enabled || !policy.risk || policy.require_totp"
+                v-if="!captchaOnly && policy.require_totp"
                 type="warning"
                 show-icon
-                :message="
-                    [
-                        !policy.enabled
-                            ? tr('business.signInWillSkipBehaviorVerification')
-                            : '',
-                        !policy.risk
-                            ? tr(
-                                  'business.disablingAnalysisTurnsOffGestureScoring',
-                              )
-                            : '',
-                        policy.require_totp
-                            ? tr('business.usersMustSetUpGoogleAuthenticator')
-                            : '',
-                    ].join('')
-                "
+                :message="tr('business.usersMustSetUpGoogleAuthenticator')"
             />
-            <div class="flex flex-wrap items-center gap-3">
-                <strong>{{ tr('business.challengeMode') }}</strong>
-                <button
-                    v-for="[key, label] in modes"
-                    :key="key"
-                    type="button"
-                    class="rounded-md border px-4 py-2"
-                    :disabled="!edit || busy"
-                    :class="
-                        policy.mode === key
-                            ? 'border-primary bg-primary/5 text-primary'
-                            : ''
-                    "
-                    @click="choose(key)"
-                >
-                    {{ label }}
-                </button>
-            </div>
-            <p class="text-muted-foreground">
-                {{
-                    policy.mode === 'fixed'
-                        ? tr('business.useOneSelectedChallenge')
-                        : policy.mode === 'smart'
-                          ? tr(
-                                'business.increaseDifficultyAfterFailuresFromThe',
-                            )
-                          : tr('business.chooseRandomlyFromSelectedChallenges')
-                }}
-                {{ tr('business.previewsCannotBeUsedToSign') }}
-            </p>
-            <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                <div
-                    v-for="k in policy.available"
-                    :key="k"
-                    class="flex items-center justify-between rounded-md border px-3 py-3"
-                    :class="
-                        policy.types.includes(k)
-                            ? 'border-primary bg-primary/5'
-                            : ''
-                    "
-                >
-                    <label class="min-w-0 flex-1 cursor-pointer">
-                        <input
-                            :type="
-                                policy.mode === 'fixed' ? 'radio' : 'checkbox'
-                            "
-                            :checked="policy.types.includes(k)"
-                            :disabled="
-                                busy ||
-                                !edit ||
-                                (policy.mode !== 'fixed' &&
-                                    policy.types.length === 1 &&
-                                    policy.types.includes(k))
-                            "
-                            @change="toggle(k)"
-                        />
-                        {{ names[k] }}
-                    </label>
-                    <button
-                        type="button"
-                        class="text-primary text-xs"
-                        :aria-label="tr('business.preview') + names[k]"
-                        @click="preview(k)"
+            <template v-if="captchaOnly">
+                <div v-show="tab === 'types'" class="grid min-w-0 gap-[18px]">
+                    <SettingsField
+                        grouped
+                        :label="tr('business.challengeMode')"
+                        :hint="
+                            policy.mode === 'fixed'
+                                ? tr('business.useOneSelectedChallenge')
+                                : policy.mode === 'smart'
+                                  ? tr(
+                                        'business.increaseDifficultyAfterFailuresFromThe',
+                                    )
+                                  : tr(
+                                        'business.chooseRandomlyFromSelectedChallenges',
+                                    )
+                        "
                     >
-                        {{ tr('business.preview') }}
-                    </button>
+                        <span class="flex flex-wrap gap-2">
+                            <button
+                                v-for="[key, label] in modes"
+                                :key="key"
+                                :aria-pressed="policy.mode === key"
+                                type="button"
+                                class="rounded-md border px-4 py-2"
+                                :disabled="!edit || busy"
+                                :class="
+                                    policy.mode === key
+                                        ? 'border-primary bg-primary/5 text-primary'
+                                        : ''
+                                "
+                                @click="choose(key)"
+                            >
+                                {{ label }}
+                            </button>
+                        </span>
+                    </SettingsField>
+                    <div
+                        class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4"
+                    >
+                        <div
+                            v-for="k in policy.available"
+                            :key="k"
+                            class="flex items-center justify-between rounded-md border px-3 py-3"
+                            :class="
+                                policy.types.includes(k)
+                                    ? 'border-primary bg-primary/5'
+                                    : ''
+                            "
+                        >
+                            <label class="min-w-0 flex-1 cursor-pointer">
+                                <input
+                                    :type="
+                                        policy.mode === 'fixed'
+                                            ? 'radio'
+                                            : 'checkbox'
+                                    "
+                                    :checked="policy.types.includes(k)"
+                                    :disabled="
+                                        busy ||
+                                        !edit ||
+                                        (policy.mode !== 'fixed' &&
+                                            policy.types.length === 1 &&
+                                            policy.types.includes(k))
+                                    "
+                                    @change="toggle(k)"
+                                />
+                                {{ names[k] }}
+                            </label>
+                            <button
+                                type="button"
+                                class="text-primary text-xs"
+                                :aria-label="tr('business.preview') + names[k]"
+                                @click="preview(k)"
+                            >
+                                {{ tr('business.preview') }}
+                            </button>
+                        </div>
+                    </div>
                 </div>
-            </div>
-            <div class="grid gap-4 border-t pt-5 sm:grid-cols-2 xl:grid-cols-4">
-                <div
-                    v-for="[k, label, min, max] in fields"
-                    :key="k"
-                    class="grid gap-2"
-                >
-                    {{ label }}
-                    <InputNumber
-                        v-model:value="policy[k]"
-                        style="width: 100%"
-                        :disabled="busy || !edit"
-                        :precision="0"
-                        :min="min"
-                        :max="max"
-                    />
+                <div v-show="tab === 'basic'" class="grid gap-[18px]">
+                    <SettingsField
+                        v-for="[k, label, min, max] in fields"
+                        :key="k"
+                        grouped
+                        compact
+                        required
+                        :label="label"
+                        :hint="tr(`business.help_${k}`)"
+                    >
+                        <SettingsNumber
+                            v-model:value="policy[k]"
+                            :label="label"
+                            :min="min"
+                            :max="max"
+                            :disabled="busy || !edit"
+                        />
+                    </SettingsField>
                 </div>
-            </div>
-            <p class="text-muted-foreground text-xs">
-                {{ tr('business.failuresAreCountedByPanelAnd') }}
-            </p>
-            <template v-if="edit">
-                <div class="grid gap-4 border-t pt-5 md:grid-cols-2">
-                    <label class="field">
-                        {{ tr('business.reasonForChange') }}
-                        <Input
-                            required
-                            v-model:value.trim="reason"
-                            :maxlength="64"
-                        />
-                    </label>
-                    <label class="field">
-                        {{ tr('business.accountPassword') }}
-                        <InputPassword
-                            required
-                            v-model:value="password"
-                            autocomplete="current-password"
-                        />
-                    </label>
-                    <label v-if="factor" class="field">
-                        {{ tr('business.googleAuthenticatorCode') }}
-                        <Input
-                            required
-                            v-model:value="otp"
-                            :maxlength="6"
-                            autocomplete="one-time-code"
-                        />
-                    </label>
-                </div>
-                <Button
-                    type="primary"
-                    html-type="submit"
-                    class="justify-self-start"
-                    :loading="busy"
-                >
+            </template>
+            <template v-if="edit && captchaOnly">
+                <SettingsActions>
+                    <Button
+                        type="primary"
+                        html-type="submit"
+                        :disabled="busy || !dirty"
+                    >
+                        {{ tr('business.save') }}
+                    </Button>
+                    <Button :disabled="busy || !dirty" @click="reset">
+                        {{ tr('business.reset') }}
+                    </Button>
+                </SettingsActions>
+            </template>
+            <template v-else-if="edit">
+                <SettingsFooter submit :busy="busy">
                     {{ tr('business.saveSecuritySettings') }}
-                </Button>
+                </SettingsFooter>
             </template>
         </template>
         <Alert v-if="error" type="error" show-icon :message="error" />
+        <Button v-if="captchaOnly && !policy && !busy" @click="read">
+            {{ tr('business.reload') }}
+        </Button>
     </form>
 </template>
 <style scoped>
@@ -337,8 +393,8 @@ label {
     align-items: center;
 }
 
-.field {
-    display: grid;
+.captcha-form :deep(.ant-tabs-nav) {
+    margin-bottom: 0;
 }
 
 input {

@@ -28,9 +28,9 @@ class LoginCaptcha
     }
 
     /** @deprecated 兼容旧路由缓存。 */
-    public function client(): BinaryFileResponse
+    public function client(): BinaryFileResponse|JsonResponse
     {
-        return app(CaptchaController::class)->client();
+        return app(CaptchaController::class)->client(request());
     }
 
     private static function scene(string $purpose): string

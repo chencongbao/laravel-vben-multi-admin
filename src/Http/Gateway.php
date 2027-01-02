@@ -7,6 +7,7 @@ use Chencongbao\LaravelVbenMultiAdmin\Management\Denied;
 use Chencongbao\LaravelVbenMultiAdmin\Messages;
 use Chencongbao\LaravelVbenMultiAdmin\Panel\PanelContext;
 use Chencongbao\LaravelVbenMultiAdmin\Panel\Registry;
+use Chencongbao\LaravelVbenMultiAdmin\Services\Auth\CaptchaTrigger;
 use Chencongbao\LaravelVbenMultiAdmin\Services\Auth\IdentityResolver;
 use Chencongbao\LaravelVbenMultiAdmin\Services\Auth\LoginPipeline;
 use Chencongbao\LaravelVbenMultiAdmin\Services\Auth\LoginPolicyHooks;
@@ -66,6 +67,7 @@ final class Gateway
                 $request->attributes->get(ActivityJournal::class)?->flush($event, $details, $start);
                 $request->attributes->remove(ActivityJournal::class);
                 $audit(200, $reason);
+                CaptchaTrigger::record($event, $request->attributes->get('vma.policy'), $reason);
 
                 return [200, $data];
             });
@@ -89,6 +91,7 @@ final class Gateway
             $data = null;
             $reason = $exception instanceof Denied ? $exception->getMessage() : 'execution_failed';
             try {
+                CaptchaTrigger::record($event, $request->attributes->get('vma.policy'), $reason);
                 $this->security->denied($event, $details, $reason, $status, $audit);
             } catch (Throwable) {
                 $status = 503;

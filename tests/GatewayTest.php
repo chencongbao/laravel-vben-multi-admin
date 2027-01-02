@@ -272,6 +272,9 @@ final class GatewayTest extends TestCase
             DB::table('notes')->insert(['panel_id' => $panel, 'subject' => $subject, 'account' => $owner, 'title' => 'note']);
         }
         $this->getJson($url)->assertExactJson(['count' => 1]);
+        $this->getJson($url.'?unexpected=1')->assertStatus(422);
+        $this->postJson($url.'/1', ['title' => 'new', 'unexpected' => true])->assertStatus(422);
+        $this->postJson($url.'/batch', ['ids' => ['1']])->assertStatus(422);
         $this->getJson($url.'?subject=11')->assertStatus(422);
         $this->getJson($url.'/1')->assertExactJson(['id' => 1]);
         foreach ([2, 3, 4, 99] as $i) {
@@ -392,7 +395,8 @@ final class GatewayTest extends TestCase
     public function test_disabled_panels_and_modules_reject_previously_registered_routes(): void
     {
         $this->withToken($this->login());
-        $this->getJson('/api/console/me?panelId=studio')->assertOk()->assertJsonPath('panel', 'console');
+        $this->getJson('/api/console/me?panelId=studio')->assertStatus(422);
+        $this->getJson('/api/console/me')->assertOk()->assertJsonPath('panel', 'console');
         $this->assertNull(request()->attributes->get(PanelContext::class));
         file_put_contents($this->root.'/Console/modules.php', '<?php return ["profile"=>false,"password_reset"=>false,"extensions"=>false];');
         $file = $this->root.'/Studio/panel.php';
@@ -462,6 +466,7 @@ final class GatewayTest extends TestCase
         DB::table('vma_roles')->update(['subject' => '10']);
         $this->getJson('/api/console/menus')->assertJsonPath('0.path', '/console/workspace');
         $this->postJson($url, ['record' => 10, 'owner' => true])->assertStatus(422);
+        $this->postJson($url, ['record' => '10'])->assertStatus(422);
         $this->postJson($url, ['record' => 11])->assertForbidden();
         $this->postJson($url, ['record' => 10])->assertOk()->assertExactJson(['id' => '10']);
         DB::table('vma_roles')->update(['active' => false]);

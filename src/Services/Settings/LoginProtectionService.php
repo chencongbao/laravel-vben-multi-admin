@@ -58,7 +58,9 @@ final class LoginProtectionService
             throw new Denied('missing_permission');
         }
         Catalog::lock(hash('sha256', 'login-blacklist'));
-        $details['reason'] = $input['reason'];
+        if (isset($input['reason'])) {
+            $details['reason'] = $input['reason'];
+        }
         $old = self::policy($key);
         if ($old['revision'] !== $input['revision']) {
             throw new Denied('stale_form', 409);

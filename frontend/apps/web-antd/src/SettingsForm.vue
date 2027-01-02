@@ -1,13 +1,21 @@
 <script setup lang="ts">
-import { useVbenForm, VbenButton, z } from '@vben/common-ui';
+import { computed, ref } from 'vue';
+
+import { z } from '@vben/common-ui';
 import { $t as tr } from '@vben/locales';
+
+import { Input } from 'ant-design-vue';
+
+import SettingsField from './components/settings/SettingsField.vue';
+import SettingsFooter from './components/settings/SettingsFooter.vue';
 const props = defineProps<{ busy: boolean; welcome: string }>();
 const emit = defineEmits<{
-    save: [welcome: string, reason: string];
+    save: [welcome: string];
 }>();
-import { computed, watch } from 'vue';
-const schema = computed(() => {
-    const text = z
+const welcome = ref(props.welcome);
+const error = ref('');
+const rule = computed(() =>
+    z
         .string()
         .trim()
         .min(1, tr('business.required'))
@@ -15,48 +23,34 @@ const schema = computed(() => {
         .regex(
             /^[\p{L}\p{N} _.\-]+$/u,
             tr('business.useLettersDigitsSpacesOr'),
-        );
-    return [
-        {
-            fieldName: 'welcome',
-            component: 'VbenInput',
-            label: tr('business.dashboardWelcomeMessage'),
-            defaultValue: props.welcome,
-            rules: text,
-        },
-        {
-            fieldName: 'reason',
-            component: 'VbenInput',
-            label: tr('business.reasonForChange'),
-            componentProps: {
-                placeholder: tr(
-                    'business.explainTheChangeWithoutSensitiveData',
-                ),
-            },
-            rules: text,
-        },
-    ];
-});
-const [Form, form] = useVbenForm({
-    layout: 'vertical',
-    showDefaultActions: false,
-    wrapperClass: 'grid-cols-1',
-    schema: schema.value,
-});
-watch(schema, (values) => form.updateSchema(values));
-async function submit() {
+        ),
+);
+function submit() {
     if (props.busy) return;
-    const result = await form.validate();
-    if (!result.valid) return;
-    const values = await form.getValues();
-    emit('save', values.welcome.trim(), values.reason.trim());
+    const result = rule.value.safeParse(welcome.value);
+    error.value = result.success
+        ? ''
+        : (result.error.issues[0]?.message ?? tr('business.required'));
+    if (result.success) emit('save', result.data);
 }
 </script>
 <template>
-    <div class="max-w-lg">
-        <Form />
-        <VbenButton :disabled="busy" @click="submit">
+    <form class="grid min-w-0 gap-[18px]" @submit.prevent="submit">
+        <SettingsField
+            required
+            :label="tr('business.dashboardWelcomeMessage')"
+            :hint="tr('business.helpWelcome')"
+        >
+            <Input
+                v-model:value="welcome"
+                required
+                :maxlength="64"
+                :disabled="busy"
+            />
+        </SettingsField>
+        <p v-if="error" role="alert" class="text-destructive">{{ error }}</p>
+        <SettingsFooter submit :busy="busy">
             {{ tr('business.saveSettings') }}
-        </VbenButton>
-    </div>
+        </SettingsFooter>
+    </form>
 </template>

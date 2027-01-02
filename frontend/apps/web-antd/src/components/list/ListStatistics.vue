@@ -49,7 +49,8 @@ async function load() {
     try {
         const out = await request.get<Data>(
             props.source.url +
-                '&statistics=' +
+                (props.source.url.includes('?') ? '&' : '?') +
+                'statistics=' +
                 (props.detail ? 'detail' : 'basic'),
         );
         if (request.current()) data.value = out;

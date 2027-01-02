@@ -12,11 +12,39 @@ use Symfony\Component\Mime\Email;
 
 class PanelMailer
 {
+    public static function globalScope(): string
+    {
+        return hash('sha256', 'vma:global-smtp:v1');
+    }
+
+    public static function deliveryConfig(string $scope): ?array
+    {
+        return self::config($scope) ?? self::config(self::globalScope());
+    }
+
     public static function config(string $scope): ?array
     {
         $c = Models\Settings\MailSetting::query()->toBase()->where('scope', $scope)->value('config');
 
-        return $c === null ? null : json_decode(Crypt::decryptString($c), true, 16, JSON_THROW_ON_ERROR);
+        if ($c === null) {
+            return null;
+        }
+
+        $config = json_decode(Crypt::decryptString($c), true, 16, JSON_THROW_ON_ERROR);
+        foreach (['host', 'port', 'username', 'secret', 'from', 'name'] as $field) {
+            if (blank($config[$field] ?? null)) {
+                return null;
+            }
+        }
+        unset($config['encryption']);
+        $config['enabled'] = true;
+
+        return $config;
+    }
+
+    public static function effectiveEncryption(int $port): string
+    {
+        return $port === 465 ? 'tls' : 'starttls';
     }
 
     public static function save(string $scope, #[\SensitiveParameter] array $data): void
@@ -48,7 +76,7 @@ class PanelMailer
     {
         $host = $config['host'];
         $ip = $this->resolve($host);
-        $transport = new EsmtpTransport($ip, $config['port'], $config['port'] === 465);
+        $transport = new EsmtpTransport($ip, $config['port'], self::effectiveEncryption($config['port']) === 'tls');
         $transport->setRequireTls(true);
         $transport->setAutoTls(true);
         $stream = $transport->getStream();

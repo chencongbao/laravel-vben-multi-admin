@@ -4,10 +4,12 @@ namespace Chencongbao\LaravelVbenMultiAdmin\Http\Middleware;
 
 use Chencongbao\LaravelVbenMultiAdmin\Http\Gateway;
 use Chencongbao\LaravelVbenMultiAdmin\Http\PanelCall;
+use Chencongbao\LaravelVbenMultiAdmin\Http\Requests\InputContract;
 use Chencongbao\LaravelVbenMultiAdmin\Management\Denied;
 use Chencongbao\LaravelVbenMultiAdmin\Panel\PanelContext;
 use Chencongbao\LaravelVbenMultiAdmin\Services\Business\DataScope;
 use Closure;
+use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -31,9 +33,20 @@ final readonly class AuthorizeBusiness
             if (! app(PanelContext::class)->can($entry['permission'])) {
                 throw new Denied('missing_permission');
             }
-            if (($method === 'POST' && (! $request->isJson() || $request->query->count())) ||
-                array_intersect_key($request->all(), array_flip(['panel', 'panelId', 'panel_id', 'user_type', 'subject', 'account', 'record', 'permission']))) {
+            if (array_intersect_key($request->all(), array_flip(['panel', 'panelId', 'panel_id', 'user_type', 'subject', 'account', 'record', 'permission']))) {
                 throw new Denied('invalid_form', 422);
+            }
+            $action = new \ReflectionMethod(...$entry['controller']);
+            $hasForm = false;
+            foreach ($action->getParameters() as $parameter) {
+                $type = $parameter->getType();
+                if ($type instanceof \ReflectionNamedType && is_subclass_of($type->getName(), FormRequest::class)) {
+                    $hasForm = true;
+                    break;
+                }
+            }
+            if (! $hasForm || isset($entry['rules'])) {
+                InputContract::validated($request, $entry['rules'] ?? []);
             }
             $policy = app($entry['policy']);
             $scope = new DataScope($actor, $policy, $entry['controller'][1], $method === 'POST');

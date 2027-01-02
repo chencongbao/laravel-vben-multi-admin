@@ -2,10 +2,9 @@
 
 namespace Chencongbao\LaravelVbenMultiAdmin\Http\Requests\Management;
 
-use Chencongbao\LaravelVbenMultiAdmin\Management\Denied;
+use Chencongbao\LaravelVbenMultiAdmin\Http\Requests\InputContract;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Validator;
 
 abstract class Input extends FormRequest
 {
@@ -18,10 +17,6 @@ abstract class Input extends FormRequest
     public function checked(Request $request, bool $catalog = false): array
     {
         $write = $request->isMethod('post');
-        if ($request->getRealMethod() !== $request->method() || ($write && (! $request->isJson() || $request->query->count())) || (! $write && ! in_array($request->getContent(), ['', '[]', '{}'], true))) {
-            throw new Denied('invalid_transport', 422);
-        }
-        $data = $write ? $request->json()->all() : $request->query->all();
         $rules = $this->rules();
         if ($catalog) {
             if (! $write) {
@@ -32,11 +27,7 @@ abstract class Input extends FormRequest
         if ($write) {
             $rules += ['version' => ['required', 'string', 'size:64'], 'reason' => self::LABEL];
         }
-        $allowed = array_filter($rules, fn ($k) => ! str_contains($k, '.'), ARRAY_FILTER_USE_KEY);
-        if (array_diff_key($data, $allowed) || Validator::make($data, $rules)->fails()) {
-            throw new Denied('invalid_fields', 422);
-        }
 
-        return $data;
+        return InputContract::validated($request, $rules);
     }
 }

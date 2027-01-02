@@ -5,6 +5,7 @@ namespace Chencongbao\LaravelVbenMultiAdmin\Services\Auth;
 use Chencongbao\LaravelVbenMultiAdmin\Contracts\IdentityProvider;
 use Chencongbao\LaravelVbenMultiAdmin\Http\BrowserSession;
 use Chencongbao\LaravelVbenMultiAdmin\Http\Requests\Auth\AuthRequest;
+use Chencongbao\LaravelVbenMultiAdmin\Http\Requests\InputContract;
 use Chencongbao\LaravelVbenMultiAdmin\Http\VerifiedSession;
 use Chencongbao\LaravelVbenMultiAdmin\Management\Denied;
 use Chencongbao\LaravelVbenMultiAdmin\Services\Management\Catalog;
@@ -57,6 +58,9 @@ final class SessionAuthenticator
         }
         $device = new Devices($scope, $event['account'], $token);
         $details['session'] = $device->check($factor->revision());
+        if (in_array($endpoint, ['me', 'logout', 'menus', 'permissions'], true)) {
+            InputContract::validated($request, []);
+        }
         if ($endpoint === 'logout') {
             DB::table('vma_devices')->where('id', $details['session'])->delete();
             $token->delete();

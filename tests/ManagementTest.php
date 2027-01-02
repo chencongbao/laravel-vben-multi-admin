@@ -84,6 +84,15 @@ final class ManagementTest extends TestCase
         $this->save('roles/create', ['code' => 'viewer', 'label' => '查询角色']);
     }
 
+    public function test_query_parameters_are_unique_and_canonical(): void
+    {
+        $url = $this->base.'users/read';
+        foreach (['page=1&page=2', 'page=+1', 'page=1.5', 'page%5B%5D=1', 'page=1&%70age=1', 'page=01', 'page=0', 'page=10001'] as $query) {
+            $this->assertSame(422, $this->getJson($url.'?'.$query)->status(), $query);
+        }
+        $this->getJson($url.'?page=1')->assertOk();
+    }
+
     public function test_foundation_client_ip_is_used_for_captcha_without_trusting_arbitrary_headers(): void
     {
         config(['client_ip.nodes' => ['edge' => [

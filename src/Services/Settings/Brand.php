@@ -113,7 +113,9 @@ final class Brand
         if ($input['logo_mode'] === 'custom' && empty($input['logo'])) {
             throw new Denied('missing_logo', 422);
         }
-        $factor->reauthenticate($identity, $input);
+        if (isset($input['password'])) {
+            $factor->reauthenticate($identity, $input);
+        }
         $content = [];
         foreach (self::KEYS as $key) {
             $value = $input[$key] ?? '';
@@ -141,7 +143,9 @@ final class Brand
         $details['before'] = array_intersect_key($before, $content);
         $details['after'] = $content;
         $details['after']['translations'] = array_intersect_key($content['translations'], $before['translations']);
-        $details['reason'] = $input['reason'];
+        if (isset($input['reason'])) {
+            $details['reason'] = $input['reason'];
+        }
         Models\Settings\BrandSetting::query()->toBase()->updateOrInsert(['scope' => self::scope($panel)], ['version' => $version, 'content' => json_encode($content, JSON_THROW_ON_ERROR)]);
 
         return self::read($panel);

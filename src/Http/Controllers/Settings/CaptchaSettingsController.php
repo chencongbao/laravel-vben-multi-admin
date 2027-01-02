@@ -40,6 +40,8 @@ final class CaptchaSettingsController extends PanelController
             return [403, 'unregistered', null];
         }
 
-        return [200, 'ok', LoginPolicy::handle($request, $call->access->panel, $context, $factor, $call->identity, $endpoint, $event, $details)];
+        $canConfigureCaptcha = $call->session->superAdmin || ! isset($call->registry->all()['admin']);
+
+        return [200, 'ok', LoginPolicy::handle($request, $call->access->panel, $context, $factor, $call->identity, $endpoint, $event, $details, $canConfigureCaptcha)];
     }
 }

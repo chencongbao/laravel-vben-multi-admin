@@ -25,9 +25,6 @@ final class ActionService
             }
             $action = app($route['handler']);
             $data = ActionRequest::checked($request, $action->rules());
-            if ($data === null) {
-                return [422, 'invalid_fields', null];
-            }
 
             if (! $action->allows($context, $data)) {
                 return [403, 'policy_denied', null];

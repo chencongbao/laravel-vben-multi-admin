@@ -3,17 +3,12 @@ import { computed, onMounted, ref } from 'vue';
 
 import { $t } from '@vben/locales';
 
-import {
-    Alert,
-    Button,
-    Input,
-    InputNumber,
-    message,
-    Select,
-    Switch,
-} from 'ant-design-vue';
+import { Alert, message, Select, Switch } from 'ant-design-vue';
 
 import { bt, sourceName } from './blacklist';
+import SettingsField from './components/settings/SettingsField.vue';
+import SettingsFooter from './components/settings/SettingsFooter.vue';
+import SettingsNumber from './components/settings/SettingsNumber.vue';
 import { usePlatform } from './platform';
 import { permissions } from './session';
 const { api } = usePlatform();
@@ -28,7 +23,6 @@ type Policy = {
 };
 const policies = ref<Record<string, Policy>>({});
 const panel = ref('');
-const reason = ref('');
 const busy = ref(false);
 const error = ref('');
 const options = computed(() =>
@@ -46,7 +40,7 @@ const edit = computed(() =>
 const disabled = computed(() => busy.value || !edit.value);
 async function load() {
     busy.value = true;
-    error.value = reason.value = '';
+    error.value = '';
     try {
         const response = await api<{ policies: Record<string, Policy> }>(
             'manage/protection/read',
@@ -62,7 +56,7 @@ async function load() {
 }
 onMounted(load);
 async function save() {
-    if (!policy.value || disabled.value || !reason.value.trim()) return;
+    if (!policy.value || disabled.value) return;
     busy.value = true;
     error.value = '';
     const id = panel.value;
@@ -70,9 +64,7 @@ async function save() {
         policies.value[id] = await api<Policy>('manage/protection/edit', {
             ...policy.value,
             panel_id: id,
-            reason: reason.value.trim(),
         });
-        reason.value = '';
         message.success($t('business.saved'));
     } catch (error_) {
         error.value = (error_ as Error).message;
@@ -82,7 +74,10 @@ async function save() {
 }
 </script>
 <template>
-    <form class="card-box grid min-w-0 gap-5 p-4 sm:p-6" @submit.prevent="save">
+    <form
+        class="card-box grid min-w-0 gap-[18px] p-4 sm:p-6"
+        @submit.prevent="save"
+    >
         <header class="flex flex-wrap items-center justify-between gap-3">
             <h2 class="text-lg font-semibold">{{ bt('policy') }}</h2>
             <Select
@@ -91,88 +86,80 @@ async function save() {
                 class="min-w-40"
                 :disabled="busy"
                 :options="options"
-                @change="reason = error = ''"
+                @change="error = ''"
             />
         </header>
         <Alert v-if="error" type="error" show-icon :message="error" />
         <template v-if="policy">
-            <div class="grid gap-4 md:grid-cols-2">
-                <label class="flex items-center gap-3">
-                    <Switch
-                        v-model:checked="policy.enabled"
-                        :disabled="disabled"
-                    />
-                    {{ bt('auto') }}
-                </label>
-                <label class="flex items-center gap-3">
-                    <Switch
-                        v-model:checked="policy.allowlist_exempt"
-                        :disabled="disabled"
-                    />
-                    {{ bt('allowlist_exempt') }}
-                </label>
-            </div>
-            <p class="text-muted-foreground text-sm">
-                {{ bt('allowlist_hint') }}
-            </p>
-            <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                <label class="grid gap-2">
-                    {{ bt('minutes') }}
-                    <InputNumber
-                        v-model:value="policy.minutes"
-                        :min="1"
-                        :max="1440"
-                        :precision="0"
-                        :disabled="disabled"
-                        style="width: 100%"
-                    />
-                </label>
-                <label class="grid gap-2">
-                    {{ bt('threshold') }}
-                    <InputNumber
-                        v-model:value="policy.threshold"
-                        :min="2"
-                        :max="100"
-                        :precision="0"
-                        :disabled="disabled"
-                        style="width: 100%"
-                    />
-                </label>
-            </div>
-            <p class="text-muted-foreground text-sm">{{ bt('levels') }}</p>
-            <div class="grid gap-4 sm:grid-cols-3">
-                <label
-                    v-for="(_, i) in policy.durations"
-                    :key="i"
-                    class="grid gap-2"
-                >
-                    {{ bt(`level${i}`) }}
-                    <InputNumber
-                        v-model:value="policy.durations[i]"
-                        :min="0"
-                        :max="525600"
-                        :precision="0"
-                        :disabled="disabled"
-                        style="width: 100%"
-                    />
-                </label>
-            </div>
-            <template v-if="edit">
-                <Input
-                    v-model:value="reason"
-                    :placeholder="bt('reason')"
-                    :maxlength="160"
-                    :disabled="busy"
+            <SettingsField
+                compact
+                :label="bt('auto')"
+                :hint="$t('business.helpBlock')"
+            >
+                <Switch v-model:checked="policy.enabled" :disabled="disabled" />
+            </SettingsField>
+            <SettingsField
+                compact
+                :label="bt('allowlist_exempt')"
+                :hint="bt('allowlist_hint')"
+            >
+                <Switch
+                    v-model:checked="policy.allowlist_exempt"
+                    :disabled="disabled"
                 />
-                <Button
-                    type="primary"
-                    html-type="submit"
-                    class="justify-self-start"
-                    :disabled="!reason.trim()"
-                    :loading="busy"
-                >
+            </SettingsField>
+            <SettingsField
+                compact
+                grouped
+                required
+                :label="bt('minutes')"
+                :hint="$t('business.helpWindow')"
+            >
+                <SettingsNumber
+                    v-model:value="policy.minutes"
+                    :label="bt('minutes')"
+                    :min="1"
+                    :max="1440"
+                    :disabled="disabled"
+                />
+            </SettingsField>
+            <SettingsField
+                compact
+                grouped
+                required
+                :label="bt('threshold')"
+                :hint="$t('business.helpThreshold')"
+            >
+                <SettingsNumber
+                    v-model:value="policy.threshold"
+                    :label="bt('threshold')"
+                    :min="2"
+                    :max="100"
+                    :disabled="disabled"
+                />
+            </SettingsField>
+            <p class="text-muted-foreground text-sm">{{ bt('levels') }}</p>
+            <SettingsField
+                v-for="(_, i) in policy.durations"
+                :key="i"
+                compact
+                grouped
+                required
+                :label="bt(`level${i}`)"
+                :hint="$t('business.helpDuration')"
+            >
+                <SettingsNumber
+                    v-model:value="policy.durations[i]"
+                    :label="bt(`level${i}`)"
+                    :min="0"
+                    :max="525600"
+                    :disabled="disabled"
+                />
+            </SettingsField>
+            <template v-if="edit">
+                <SettingsFooter submit :busy="busy">
                     {{ bt('save_policy') }}
-                </Button>
+                </SettingsFooter>
             </template>
         </template>
     </form>

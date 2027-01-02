@@ -262,17 +262,56 @@ export async function activate(refresh = false, target?: string) {
                     me.value.platform?.some(
                         (p) => p.id === 'admin' && p.functions.includes(fn),
                     )
-                )
-                    groups.push(
+                ) {
+                    const children = [
                         leaf(
-                            groupPath,
-                            'menu.configuration',
+                            groupPath + '/general',
+                            'business.generalSettings',
                             fn,
                             undefined,
                             undefined,
                             'admin',
                         ),
-                    );
+                    ];
+                    if (permissions.value.includes('admin.manage.smtp.read')) {
+                        children.push(
+                            leaf(
+                                groupPath + '/mail',
+                                'business.smtpSettings',
+                                'smtp',
+                                undefined,
+                                undefined,
+                                'admin',
+                            ),
+                        );
+                    }
+                    if (
+                        me.value.platform?.some(
+                            (p) => p.id === 'admin' && p.captcha,
+                        ) &&
+                        permissions.value.includes('admin.manage.security.read')
+                    ) {
+                        children.push(
+                            leaf(
+                                groupPath + '/captcha',
+                                'business.behaviorCaptcha',
+                                'captcha',
+                                undefined,
+                                undefined,
+                                'admin',
+                            ),
+                        );
+                    }
+                    groups.push({
+                        path: groupPath,
+                        name: 'menu.configuration',
+                        icon: markRaw(Settings),
+                        children: children.map((item) => ({
+                            ...item,
+                            icon: markRaw(Circle),
+                        })),
+                    });
+                }
                 continue;
             }
             const children = (me.value.platform ?? [])
@@ -316,6 +355,8 @@ export async function activate(refresh = false, target?: string) {
     access.setAccessMenus(nav);
     access.setAccessRoutes(routes);
     access.setIsAccessChecked(true);
+    if (target === base + '/platform/settings' && panel.id === 'admin')
+        target += '/general';
     const fallback = refresh && allowed.has(prev) ? prev : home.value;
     await router.replace({
         path: target && allowed.has(target) ? target : fallback,

@@ -44,7 +44,7 @@ final class Recovery
             $user = null;
         }
         if ($send) {
-            $config = PanelMailer::config($scope);
+            $config = PanelMailer::deliveryConfig($scope);
             $mailer = config('mail.default');
             $transport = config("mail.mailers.$mailer.transport");
             $hostMail = in_array($transport, ['smtp', 'ses', 'ses-v2', 'postmark', 'resend', 'mailgun', 'sendmail'], true) || (app()->runningUnitTests() && $transport === 'array');

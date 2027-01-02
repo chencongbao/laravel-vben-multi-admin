@@ -72,9 +72,19 @@ final class Manager
         if (! RateLimiter::attempt('vma:'.$this->scope.':'.$this->ctx->account, 120, fn () => true, 60)) {
             throw new Denied('rate_limited', 429);
         }
-        $ops = $resource === 'settings' ? new Operations($this->ctx) : null;
+        $global = ($details['global_settings'] ?? false) === true;
+        if ($global) {
+            if (! $this->superAdmin || $this->ctx->panel !== 'admin' || $resource !== 'settings') {
+                throw new Denied('missing_permission');
+            }
+            $this->scope = Operations::globalScope();
+            if ($request->isMethod('post')) {
+                Catalog::lock($this->scope);
+            }
+        }
+        $ops = $resource === 'settings' ? new Operations($this->ctx, $global) : null;
         if ($ops) {
-            $this->version = hash('sha256', $resource.':'.$this->version);
+            $this->version = hash('sha256', $resource.':'.$this->scope.':'.Catalog::revision(Operations::globalScope()).':'.$this->version);
         }
         $form = $verb === 'read' ? ($ops ? Requests\Browse::class : Requests\ListBrowse::class) : self::FORMS[$operation];
         $catalog = in_array($resource, ['permissions', 'menus'], true);

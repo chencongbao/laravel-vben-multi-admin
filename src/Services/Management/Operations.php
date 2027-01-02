@@ -12,9 +12,22 @@ final class Operations
 {
     private string $scope;
 
-    public function __construct(Context $ctx)
+    public function __construct(Context $ctx, private bool $global = false)
     {
-        $this->scope = Catalog::scope($ctx->panel, $ctx->subject);
+        $this->scope = $global ? self::globalScope() : Catalog::scope($ctx->panel, $ctx->subject);
+    }
+
+    public static function globalScope(): string
+    {
+        return hash('sha256', 'vma:global-workspace:v1');
+    }
+
+    private function effective(): ?object
+    {
+        return Models\Management\WorkspaceSetting::query()->toBase()
+            ->whereIn('scope', [$this->scope, self::globalScope()])
+            ->orderByRaw('case when scope = ? then 0 else 1 end', [$this->scope])
+            ->first(['welcome', 'page_size']);
     }
 
     private function settings(): Builder
@@ -24,12 +37,12 @@ final class Operations
 
     public static function welcome(Context $ctx): ?string
     {
-        return (new self($ctx))->settings()->value('welcome');
+        return (new self($ctx))->effective()?->welcome;
     }
 
     public function browse(array $data): array
     {
-        $settings = $this->settings()->first(['welcome', 'page_size']);
+        $settings = $this->effective();
         $size = (int) ($settings->page_size ?? 10);
         if ($data) {
             throw new Denied('invalid_fields', 422);
@@ -41,7 +54,7 @@ final class Operations
     public function write(array $data, array &$meta): void
     {
 
-        $meta['target'] = 'workspace';
+        $meta['target'] = $this->global ? 'global_workspace' : 'workspace';
         $old = $this->settings()->lockForUpdate()->first(['welcome', 'page_size']);
         $meta['before'] = ['page_size' => $old->page_size ?? 10, 'welcome' => $old->welcome ?? null];
         $data['page_size'] ??= $old->page_size ?? 10;

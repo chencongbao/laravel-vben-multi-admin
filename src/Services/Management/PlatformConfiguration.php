@@ -90,6 +90,14 @@ final class PlatformConfiguration
         if (! in_array($restricted ? $resource : 'settings', self::functions($call, $panel), true)) {
             throw new Denied('missing_permission');
         }
+        if ($scope === 'global') {
+            if ($target !== 'admin' || $resource !== 'settings') {
+                throw new Denied('invalid_target');
+            }
+            $details['global_settings'] = true;
+
+            return $call;
+        }
         $details['target_panel'] = $target;
         if (in_array($resource, ['menus', 'permissions'], true)) {
             if ($request->input('target_panel') !== $target) {

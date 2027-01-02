@@ -257,6 +257,24 @@ export async function activate(refresh = false, target?: string) {
         const groups: MenuRecordRaw[] = [];
         for (const fn of functions) {
             const groupPath = path + '/' + fn;
+            if (fn === 'settings') {
+                if (
+                    me.value.platform?.some(
+                        (p) => p.id === 'admin' && p.functions.includes(fn),
+                    )
+                )
+                    groups.push(
+                        leaf(
+                            groupPath,
+                            'menu.configuration',
+                            fn,
+                            undefined,
+                            undefined,
+                            'admin',
+                        ),
+                    );
+                continue;
+            }
             const children = (me.value.platform ?? [])
                 .filter((target) => target.functions.includes(fn))
                 .map((target) => {
@@ -280,8 +298,7 @@ export async function activate(refresh = false, target?: string) {
             if (children.length > 0)
                 groups.push({
                     path: groupPath,
-                    name:
-                        fn === 'settings' ? 'menu.configuration' : 'menu.' + fn,
+                    name: 'menu.' + fn,
                     icon: markRaw(icons[fn] ?? LayoutGrid),
                     children,
                 });

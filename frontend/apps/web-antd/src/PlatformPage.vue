@@ -7,14 +7,17 @@ import { $t } from '@vben/locales';
 import { Select } from 'ant-design-vue';
 
 import Business from './Business.vue';
-import { me } from './session';
+import Operations from './Operations.vue';
+import { api, me, permissions, refresh } from './session';
+const globalApi: typeof api = (endpoint, body, signal) =>
+    api(endpoint, body, signal, { id: 'admin', scope: 'global' });
 const route = useRoute();
 const target = computed(() =>
     me.value?.platform?.find((p) => p.id === route.meta.platformTarget),
 );
 const multiple = computed(
     () =>
-        ['roles', 'settings'].includes(String(route.meta.module)) &&
+        route.meta.module === 'roles' &&
         (target.value?.subjects.length ?? 0) > 1,
 );
 const scope = ref<string>();
@@ -29,7 +32,17 @@ watch(
 );
 </script>
 <template>
-    <div v-if="target">
+    <div v-if="target && route.meta.module === 'settings'" class="p-4">
+        <Operations
+            global-settings
+            resource="settings"
+            panel="admin"
+            :grants="permissions"
+            :api="globalApi"
+            @saved="refresh"
+        />
+    </div>
+    <div v-else-if="target">
         <div class="flex flex-wrap items-center gap-3 px-4 pt-4 font-medium">
             {{ $t(String(route.meta.title)) }}
             <Select

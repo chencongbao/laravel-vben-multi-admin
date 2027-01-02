@@ -120,9 +120,11 @@ async function refresh() {
                     navigation?: Navigation;
                     platform?: PlatformTarget[];
                     super_admin?: boolean;
+                    welcome?: null | string;
                 }>('me');
                 if (now !== epoch || !me.value) return;
                 me.value.super_admin = info.super_admin;
+                me.value.welcome = info.welcome;
                 me.value.platform = info.platform;
                 me.value.navigation = info.navigation;
                 me.value.labels = info.labels;
@@ -243,6 +245,7 @@ async function loadSession(target?: string) {
         path: string;
         platform?: PlatformTarget[];
         username: string;
+        welcome?: null | string;
     }>('me');
     if (info.panel !== panel.id || info.path !== panel.path)
         throw new Error($t('business.wrongEntry'));

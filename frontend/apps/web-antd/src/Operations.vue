@@ -13,6 +13,7 @@ import SettingsForm from './SettingsForm.vue';
 
 const props = defineProps<{
     api: PanelApi;
+    globalSettings?: boolean;
     grants: string[];
     panel: string;
     resource: 'settings';
@@ -91,7 +92,11 @@ onMounted(() => load());
 <template>
     <article v-if="resource === 'settings'">
         <header>
-            <h2>{{ $t(`menu.${resource}`) }}</h2>
+            <h2>
+                {{
+                    $t(globalSettings ? 'menu.configuration' : 'menu.settings')
+                }}
+            </h2>
             <Button
                 :disabled="busy"
                 @click="
@@ -105,7 +110,15 @@ onMounted(() => load());
         <Alert v-if="error" type="error" :message="error" show-icon />
         <Alert v-if="success" type="success" :message="success" show-icon />
 
-        <p>{{ $t('business.appliesToThisPanelAndOrganizationText') }}</p>
+        <p>
+            {{
+                $t(
+                    globalSettings
+                        ? 'menu.globalDefaults'
+                        : 'business.appliesToThisPanelAndOrganizationText',
+                )
+            }}
+        </p>
         <SettingsForm
             v-if="version && can('edit')"
             :key="version"

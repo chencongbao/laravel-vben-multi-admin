@@ -1,6 +1,7 @@
 {
-    "platform": "Developer Settings",
-    "configuration": "System Configuration",
+    "platform": "Development Management",
+    "configuration": "Configuration Management",
+    "globalDefaults": "Global defaults apply to all panels unless a panel or organization has its own settings.",
     "chooseOrganization": "Select organization",
     "blacklist": "Login IP blacklist",
     "dashboard": "Dashboard",

@@ -1,6 +1,7 @@
 {
-    "platform": "开发配置",
-    "configuration": "系统配置",
+    "platform": "开发管理",
+    "configuration": "配置管理",
+    "globalDefaults": "全局默认设置适用于所有后台。已单独设置的后台或组织优先使用自己的配置。",
     "chooseOrganization": "选择组织",
     "blacklist": "登录黑名单",
     "dashboard": "系统首页",

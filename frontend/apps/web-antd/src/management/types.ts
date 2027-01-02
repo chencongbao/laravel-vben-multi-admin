@@ -16,6 +16,7 @@ export type Item = {
     permission?: string;
     permissions?: string[];
     position?: number;
+    record_id?: null | number;
     role_names?: string[];
     roles?: number[];
     super_admin?: boolean;

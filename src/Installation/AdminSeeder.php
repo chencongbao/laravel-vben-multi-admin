@@ -30,15 +30,15 @@ final class AdminSeeder
     {
         DB::transaction(function () use ($subject, $secrets) {
             if (self::initialized($subject)) {
+                AdminRoles::install($subject);
+
                 return;
             }
             foreach (self::ACCOUNTS as $id => $name) {
-                $user = User::panelClass()::forceCreate(['id' => $id, 'username' => $name, 'nickname' => $id === 1 ? '超级管理员' : '管理账号', 'subject' => $subject, 'status' => true, 'user_type' => 1, 'password' => bcrypt($secrets[$name])]);
+                $user = User::panelClass()::forceCreate(['id' => $id, 'username' => $name, 'nickname' => $id === 1 ? '超级管理员' : '管理员', 'subject' => $subject, 'status' => true, 'user_type' => 1, 'password' => bcrypt($secrets[$name])]);
                 $user->adminUser()->forceCreate(['organization_id' => $subject]);
             }
-            $role = DB::table('vma_roles')->insertGetId(['panel' => 'admin', 'subject' => $subject, 'code' => 'operator', 'label' => '管理账号']);
-            DB::table('vma_user_roles')->insert(['account' => '2', 'role_id' => $role]);
-            DB::table('vma_role_permissions')->insert(['role_id' => $role, 'permission' => 'admin.workspace.read']);
+            AdminRoles::install($subject);
         });
     }
 }

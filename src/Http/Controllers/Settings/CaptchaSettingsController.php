@@ -35,12 +35,11 @@ final class CaptchaSettingsController extends PanelController
         $request = $call->request;
         $endpoint = $call->endpoint;
         $context = $call->access->context;
-        $id = $call->access->context->panel;
         $factor = $call->session->factor;
         if (($call->access->panel['management'] ?? false) !== true) {
             return [403, 'unregistered', null];
         }
 
-        return [200, 'ok', LoginPolicy::handle($request, $call->registry->get($id), $context, $factor, $call->identity, $endpoint, $event, $details)];
+        return [200, 'ok', LoginPolicy::handle($request, $call->access->panel, $context, $factor, $call->identity, $endpoint, $event, $details)];
     }
 }

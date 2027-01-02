@@ -129,8 +129,15 @@ final class InstallTest extends TestCase
         $this->assertTrue($panel['login_captcha']);
         $this->assertSame([1 => 'cmsadmin', 2 => 'admin'], User::orderBy('id')->pluck('username', 'id')->all());
         $this->assertDatabaseCount('admin_users', 2);
-        $this->assertDatabaseCount('vma_user_roles', 1);
-        $this->assertDatabaseHas('vma_role_permissions', ['permission' => 'admin.workspace.read']);
+        $this->assertDatabaseCount('vma_role_users', 2);
+        $this->assertDatabaseCount('vma_roles', 2);
+        $this->assertDatabaseCount('vma_role_permissions', 0);
+        foreach (['1' => 'super_admin', '2' => 'admin'] as $id => $code) {
+            $this->assertSame($code, DB::table('vma_roles as r')->join('vma_role_users as u', 'u.role_id', '=', 'r.id')->where('account', (string) $id)->value('code'));
+        }
+        $this->assertDatabaseMissing('vma_role_permissions', ['permission' => 'admin.workspace.read']);
+        $this->assertDatabaseMissing('vma_menus', ['code' => 'workspace']);
+        $this->assertDatabaseMissing('vma_permissions', ['code' => 'workspace.read']);
         $release = new Releases($panel);
         [$version,$html] = $release->entry();
         $this->assertStringContainsString('/vendor/multi-admin/admin/'.$version.'/', $html);
@@ -144,7 +151,12 @@ final class InstallTest extends TestCase
         $this->assertSame('/desk', (new Registry($this->root.'/Panels'))->get('admin')['path']);
         $this->assertSame($version, $release->prebuilt());
         $this->assertCount(1, $release->state()['history']);
-        $this->assertDatabaseCount('vma_user_roles', 1);
+        $this->assertDatabaseCount('vma_role_users', 2);
+        $this->assertDatabaseCount('vma_roles', 2);
+        $this->assertDatabaseCount('vma_role_permissions', 0);
+        foreach (['1' => 'super_admin', '2' => 'admin'] as $id => $code) {
+            $this->assertSame($code, DB::table('vma_roles as r')->join('vma_role_users as u', 'u.role_id', '=', 'r.id')->where('account', (string) $id)->value('code'));
+        }
     }
 
     public function test_config_cache_blocks_install_before_any_writes(): void

@@ -9,6 +9,7 @@ import {
 
 import {
     BookOpenText,
+    Circle,
     Grid,
     InspectionPanel,
     LayoutGrid,
@@ -28,6 +29,7 @@ import { layout, pages } from 'virtual:panel-extension';
 
 import { base, brandName, panel } from './panel';
 import { pageFor, type PanelPage } from './panelRoutes';
+import { functions } from './platform';
 import {
     allowedSecurity,
     limited,
@@ -93,7 +95,6 @@ const icons: Record<string, Component> = {
     permissions: SquareCheckBig,
     menus: Menu,
     settings: Settings,
-    dictionary: BookOpenText,
     profile: LockKeyhole,
     devices: PanelLeft,
     login: MailCheck,
@@ -126,6 +127,7 @@ export async function activate(refresh = false, target?: string) {
         id?: string,
         logSource?: string,
         page?: PanelPage,
+        platformTarget?: string,
     ) {
         const icon = markRaw((id && icons[id]) || LayoutGrid);
         const name = 'View:' + path;
@@ -138,7 +140,8 @@ export async function activate(refresh = false, target?: string) {
             throw new Error('后台路由配置冲突');
         if (allowed.size === 0) home.value = path;
         allowed.add(path);
-        const view = id ? business : (page?.load ?? workspace);
+        let view = id ? business : (page?.load ?? workspace);
+        if (platformTarget) view = () => import('./PlatformPage.vue');
         routes.push({
             path,
             name,
@@ -147,6 +150,7 @@ export async function activate(refresh = false, target?: string) {
                 title,
                 icon,
                 module: id,
+                platformTarget,
                 logSource,
                 affixTab: path === home.value,
                 keepAlive: false,
@@ -190,18 +194,14 @@ export async function activate(refresh = false, target?: string) {
         nav.push(menu);
     }
     group('access', 'menu.access', UserRoundPen, [
-        ...modulesAllowed.value.filter(
-            (m) => !['dictionary', 'settings'].includes(m.id),
-        ),
+        ...modulesAllowed.value.filter((m) => m.id === 'users'),
         ...allowedSecurity.value.filter((m) => m.id === 'devices'),
     ]);
     group(
         'system',
         'menu.system',
         Settings,
-        modulesAllowed.value.filter((m) =>
-            ['dictionary', 'settings'].includes(m.id),
-        ),
+        modulesAllowed.value.filter((m) => m.id === 'settings'),
     );
     const logs = allowedSecurity.value.filter(
         (m) => m.id === 'operation' || m.id === 'login',
@@ -251,6 +251,48 @@ export async function activate(refresh = false, target?: string) {
                     : []),
             ],
         });
+    }
+    if (!limited.value && panel.id === 'admin' && me.value?.super_admin) {
+        const path = base + '/platform';
+        const groups: MenuRecordRaw[] = [];
+        for (const fn of functions) {
+            const groupPath = path + '/' + fn;
+            const children = (me.value.platform ?? [])
+                .filter((target) => target.functions.includes(fn))
+                .map((target) => {
+                    const key = target.id.replaceAll('-', '_');
+                    const item = leaf(
+                        groupPath + '/' + target.id,
+                        'menu.platform_' + fn + '_' + key,
+                        fn,
+                        undefined,
+                        undefined,
+                        target.id,
+                    );
+                    return {
+                        ...item,
+                        name: 'menu.source_audit_' + key,
+                        icon: markRaw(
+                            target.id === 'admin' ? Circle : InspectionPanel,
+                        ),
+                    };
+                });
+            if (children.length > 0)
+                groups.push({
+                    path: groupPath,
+                    name:
+                        fn === 'settings' ? 'menu.configuration' : 'menu.' + fn,
+                    icon: markRaw(icons[fn] ?? LayoutGrid),
+                    children,
+                });
+        }
+        if (groups.length > 0)
+            nav.push({
+                path,
+                name: 'menu.platform',
+                icon: markRaw(Settings),
+                children: groups,
+            });
     }
     for (const route of routes) remove.push(router.addRoute('Shell', route));
     access.setAccessCodes([...permissions.value]);

@@ -8,6 +8,8 @@ use Chencongbao\LaravelVbenMultiAdmin\Services\Auth\LoginCaptcha;
 use Chencongbao\LaravelVbenMultiAdmin\Services\Logs\ActivityLogService;
 use Chencongbao\LaravelVbenMultiAdmin\Services\Management\Catalog;
 use Chencongbao\LaravelVbenMultiAdmin\Services\Management\PanelStore;
+use Chencongbao\LaravelVbenMultiAdmin\Services\Management\RoleLinks;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -84,8 +86,8 @@ final class SuperAdminTest extends TestCase
         $root = $this->postJson($login, ['username' => 'cmsadmin', 'password' => 'test-super'])->assertOk()->json('token');
         DB::table('preview_accounts')->where('id', 2)->update(['password' => password_hash('test-second', PASSWORD_DEFAULT)]);
         $normal = $this->postJson($login, ['username' => 'admin', 'password' => 'test-second'])->assertOk()->json('token');
-        $role = DB::table('vma_user_roles')->where('account', '2')->value('role_id');
-        $grant = fn ($key) => DB::table('vma_role_permissions')->insert(['role_id' => $role, 'permission' => 'admin.'.$key]);
+        $role = DB::table('vma_role_users')->where('account', '2')->value('role_id');
+        $grant = fn ($key) => RoleLinks::grant(['role_id' => $role, 'permission' => 'admin.'.$key]);
         $grant('audit.admin.login');
         foreach ([1, 2, 3, 4, 5, 6, 7, 7] as $n) {
             $this->withServerVariables(['REMOTE_ADDR' => "192.0.2.$n"])->postJson($login, ['username' => 'admin', 'password' => 'bad'])->assertUnauthorized();
@@ -135,10 +137,10 @@ final class SuperAdminTest extends TestCase
         $root = $this->postJson($login, ['username' => 'cmsadmin', 'password' => 'test-super'])->assertOk()->json('token');
         DB::table('preview_accounts')->where('id', 2)->update(['password' => password_hash('test-second', PASSWORD_DEFAULT)]);
         $normal = $this->postJson($login, ['username' => 'admin', 'password' => 'test-second'])->assertOk()->json('token');
-        $role = DB::table('vma_user_roles')->where('account', '2')->value('role_id');
+        $role = DB::table('vma_role_users')->where('account', '2')->value('role_id');
         $this->withToken($normal)->getJson($url.'read')->assertForbidden();
         foreach (['audit.admin.login', 'manage.blacklist.read', 'manage.blacklist.block', 'manage.blacklist.batch', 'manage.blacklist.release'] as $key) {
-            DB::table('vma_role_permissions')->insert(['role_id' => $role, 'permission' => 'admin.'.$key]);
+            RoleLinks::grant(['role_id' => $role, 'permission' => 'admin.'.$key]);
         }
         $ip = '192.0.2.41';
         $payload = ['panels' => ['admin'], 'ip' => $ip, 'reason' => 'review'];
@@ -171,8 +173,8 @@ final class SuperAdminTest extends TestCase
         $root = $this->postJson($base.'login', ['username' => 'cmsadmin', 'password' => 'test-super'])->assertOk()->json('token');
         DB::table('preview_accounts')->where('id', 2)->update(['password' => password_hash('test-second', PASSWORD_DEFAULT)]);
         $token = $this->postJson($base.'login', ['username' => 'admin', 'password' => 'test-second'])->assertOk()->json('token');
-        $role = DB::table('vma_user_roles')->where('account', '2')->value('role_id');
-        $grant = fn ($key) => DB::table('vma_role_permissions')->insertOrIgnore(['role_id' => $role, 'permission' => 'admin.'.$key]);
+        $role = DB::table('vma_role_users')->where('account', '2')->value('role_id');
+        $grant = fn ($key) => RoleLinks::grant(['role_id' => $role, 'permission' => 'admin.'.$key], true);
         $read = $base.'manage/protection/read';
         $edit = $base.'manage/protection/edit';
         $data = ['panel_id' => 'admin', 'enabled' => true, 'threshold' => 3, 'minutes' => 10, 'durations' => [30, 360, 1440], 'revision' => 0, 'reason' => 'test'];
@@ -298,9 +300,11 @@ final class SuperAdminTest extends TestCase
         $this->postJson('/api/admin/logout')->assertOk();
     }
 
-    public function test_root_is_independent_of_roles_and_normal_users_are_not(): void
+    public function test_root_requires_protected_role_but_no_individual_grants(): void
     {
-        $this->assertDatabaseMissing('vma_user_roles', ['account' => '1']);
+        $role = DB::table('vma_role_users')->where('account', '1')->value('role_id');
+        $this->assertDatabaseHas('vma_roles', ['id' => $role, 'code' => 'super_admin', 'managed' => false]);
+        $this->assertDatabaseMissing('vma_role_permissions', ['role_id' => $role]);
         $this->assertDatabaseHas('preview_accounts', ['id' => 2, 'username' => 'admin']);
         $token = $this->postJson('/api/admin/login', ['username' => 'cmsadmin', 'password' => 'test-super'])->assertOk()->json('token');
         $this->withToken($token)->getJson('/api/admin/permissions')->assertOk()->assertJsonFragment(['admin.future.read'])->assertJsonFragment(['admin.manage.users.edit']);
@@ -308,13 +312,21 @@ final class SuperAdminTest extends TestCase
         $this->getJson('/api/admin/manage/users/read')->assertOk()->assertJsonPath('items.0.super_admin', true)->assertJsonPath('items.0.editable', false)->assertJsonPath('items.1.super_admin', false);
         $this->getJson('/api/admin/manage/brand/read')->assertOk();
         $this->assertTrue(json_decode(DB::table('vma_events')->latest('id')->value('details'), true)['super_admin']);
+        $url = '/api/admin/manage/roles/';
+        $version = $this->getJson($url.'read')->assertOk()->assertJsonPath('items.0.super_admin', true)->assertJsonPath('items.0.editable', false)->json('version');
+        foreach (['logs', 'grant'] as $action) {
+            $this->postJson($url.$action, ['id' => $role, 'permissions' => [], 'version' => $version, 'reason' => 'test'])->assertForbidden();
+        }
+        DB::table('vma_roles')->where('id', $role)->update(['active' => false]);
+        $this->getJson('/api/admin/manage/users/read')->assertForbidden();
+        DB::table('vma_roles')->where('id', $role)->update(['active' => true]);
         DB::table('preview_accounts')->where('id', 1)->update(['username' => 'different']);
         $this->getJson('/api/admin/permissions')->assertExactJson([]);
         $this->getJson('/api/admin/manage/users/read')->assertForbidden();
         DB::table('preview_accounts')->where('id', 2)->update(['username' => 'cmsadmin', 'password' => password_hash('test-second', PASSWORD_DEFAULT)]);
         $other = $this->postJson('/api/admin/login', ['username' => 'cmsadmin', 'password' => 'test-second'])->assertOk()->json('token');
         $this->withToken($other)->getJson('/api/admin/menus')->assertJsonCount(1);
-        DB::table('vma_user_roles')->where('account', '2')->delete();
+        DB::table('vma_role_users')->where('account', '2')->delete();
         $this->getJson('/api/admin/permissions')->assertExactJson([]);
         $this->getJson('/api/admin/manage/users/read')->assertForbidden();
     }
@@ -327,10 +339,10 @@ final class SuperAdminTest extends TestCase
         $normal = $this->postJson($login, ['username' => 'admin', 'password' => 'test-second'])->assertOk()->json('token');
         $this->postJson($login, ['username' => 'admin', 'password' => 'incorrect'])->assertUnauthorized();
         $url = '/api/admin/logs/';
-        $role = DB::table('vma_user_roles')->where('account', '2')->value('role_id');
+        $role = DB::table('vma_role_users')->where('account', '2')->value('role_id');
         // Legacy read grants do not identify a log source and cannot authorize one.
         foreach (['login_logs', 'operation_logs'] as $resource) {
-            DB::table('vma_role_permissions')->insert([
+            RoleLinks::grant([
                 'role_id' => $role,
                 'permission' => 'admin.manage.'.$resource.'.read',
             ]);
@@ -411,11 +423,11 @@ final class SuperAdminTest extends TestCase
         $this->getJson($url.'login?source=funder&trace='.$trace)->assertForbidden();
         $this->getJson($url.'operation?source=merchant')->assertForbidden();
         $this->getJson($url.'login')->assertForbidden();
-        $this->getJson($read)->assertOk()->assertJsonMissingPath('logChoices');
+        $this->getJson($read)->assertForbidden();
         $input['version'] = $this->withToken($root)->getJson($read)->json('version');
         $this->postJson($write, $input + ['permissions' => []])->assertOk();
         $this->withToken($normal)->getJson($target)->assertForbidden();
-        $this->getJson($read)->assertOk();
+        $this->getJson($read)->assertForbidden();
         $this->assertDatabaseHas('vma_events', ['permission' => 'admin.manage.roles.logs', 'status' => 200]);
     }
 
@@ -438,23 +450,52 @@ final class SuperAdminTest extends TestCase
     {
         $registry = app(Registry::class);
         $panels = $registry->all();
-        $panels['shop'] = ['id' => 'shop', 'user_type' => 20, 'name' => 'Shop', 'permissions' => ['workspace.read' => 'permission.workspace_read'],
-            'menus' => [['path' => 'workspace', 'title' => 'menu.dashboard', 'permission' => 'workspace.read']]];
+        $panels['shop'] = ['id' => 'shop', 'user_type' => 20, 'name' => 'Shop', 'permissions' => ['orders.read' => 'permission.workspace_read'],
+            'menus' => [['path' => 'orders', 'title' => 'menu.dashboard', 'permission' => 'orders.read']]];
         (new \ReflectionProperty($registry, 'items'))->setValue($registry, $panels);
         PanelStore::sync($panels);
         $root = $this->postJson('/api/admin/login', ['username' => 'cmsadmin', 'password' => 'test-super'])->assertOk()->json('token');
         DB::table('preview_accounts')->where('id', 2)->update(['password' => password_hash('test-second', PASSWORD_DEFAULT)]);
-        $role = DB::table('vma_user_roles')->where('account', '2')->value('role_id');
+        $role = DB::table('vma_role_users')->where('account', '2')->value('role_id');
         DB::table('vma_role_permissions')->where('role_id', $role)->delete();
-        DB::table('vma_role_permissions')->insert(['role_id' => $role, 'permission' => 'admin.manage.menus.read']);
+        RoleLinks::grant(['role_id' => $role, 'permission' => 'admin.manage.menus.read']);
         $second = $this->postJson('/api/admin/login', ['username' => 'admin', 'password' => 'test-second'])->assertOk()->json('token');
         $url = '/api/admin/manage/';
-        $this->withToken($second)->getJson($url.'menus/read')->assertOk()->assertJsonCount(1, 'panels');
+        $this->withToken($second)->getJson($url.'menus/read')->assertForbidden();
+        $this->getJson('/api/admin/me')->assertJsonPath('platform', []);
+        $this->getJson($url.'settings/read', ['X-VMA-Target' => 'admin'])->assertForbidden();
+        $profile = $this->withToken($root)->getJson('/api/admin/me')->assertOk()->json();
+        $this->assertEmpty(array_intersect(['menus', 'roles', 'permissions'], array_column($profile['navigation'], 'id')));
+        $shop = collect($profile['platform'])->firstWhere('id', 'shop');
+        $this->assertSame(['menus', 'roles', 'permissions', 'settings'], $shop['functions']);
+        $headers = ['X-VMA-Target' => 'shop', 'X-VMA-Scope' => $shop['subjects'][0]['value']];
+        $this->getJson($url.'roles/read', ['X-VMA-Scope' => 'bad'] + $headers)->assertForbidden();
+        $this->getJson($url.'users/read', $headers)->assertForbidden();
+        $this->getJson($url.'menus/read?target_panel=admin', $headers)->assertForbidden();
+        $version = $this->getJson($url.'settings/read', $headers)->assertOk()->json('version');
+        $settings = ['welcome' => 'Shop welcome', 'page_size' => 20, 'version' => $version, 'reason' => 'shop only'];
+        $this->postJson($url.'settings/edit', $settings)->assertStatus(409);
+        $this->postJson($url.'settings/edit', $settings, $headers)->assertOk();
+        $this->getJson($url.'settings/read', $headers)->assertJsonPath('items.0.welcome', 'Shop welcome');
+        $this->getJson($url.'settings/read')->assertJsonMissing(['welcome' => 'Shop welcome']);
+        $version = $this->getJson($url.'roles/read', $headers)->assertOk()->assertJsonPath('total', 0)->json('version');
+        $this->postJson($url.'roles/create', ['version' => $version, 'code' => 'reader', 'label' => 'Reader', 'reason' => 'shop role'], $headers)->assertOk();
+        $snapshot = $this->getJson($url.'roles/read', $headers)->assertOk()->assertJsonPath('total', 1)->json();
+        $edit = ['version' => $snapshot['version'], 'id' => $snapshot['items'][0]['id'], 'label' => 'New label', 'active' => true, 'reason' => 'shop edit'];
+        $this->postJson($url.'roles/edit', ['id' => $role] + $edit, $headers)->assertForbidden();
+        $this->postJson($url.'roles/edit', $edit, $headers)->assertOk();
+        DB::table('vma_roles')->insert(['panel' => 'shop', 'subject' => 'second', 'code' => 'other', 'label' => 'Other', 'managed' => true]);
+        $other = ['X-VMA-Scope' => Catalog::scope('shop', 'second')] + $headers;
+        $this->getJson($url.'roles/read', $other)->assertOk()->assertJsonPath('total', 1)->assertJsonPath('items.0.code', 'other');
+        $this->getJson($url.'settings/read', $other)->assertJsonMissing(['welcome' => 'Shop welcome']);
+        $this->getJson($url.'roles/read', $headers)->assertJsonPath('items.0.label', 'New label');
+        $this->assertDatabaseMissing('vma_roles', ['panel' => 'admin', 'code' => 'reader']);
+        $this->withToken($second);
         $this->getJson($url.'menus/read?target_panel=shop')->assertForbidden();
         $this->withToken($root)->getJson($url.'menus/read?target_panel=unknown')->assertForbidden();
         $this->getJson($url.'users/read?target_panel=shop')->assertStatus(422);
         $version = $this->getJson($url.'menus/read?target_panel=shop')->assertOk()->assertJsonCount(2, 'panels')->json('version');
-        $data = ['target_panel' => 'shop', 'id' => 'workspace', 'label' => 'menu.dashboard', 'position' => 0, 'active' => false, 'reason' => '菜单维护', 'version' => $version];
+        $data = ['target_panel' => 'shop', 'id' => 'orders', 'label' => 'menu.dashboard', 'position' => 0, 'active' => false, 'reason' => '菜单维护', 'version' => $version];
         $this->postJson($url.'menus/edit', ['target_panel' => 'admin'] + $data)->assertStatus(409);
         $this->postJson($url.'menus/edit', ['permission' => 'manage.roles.edit'] + $data)->assertStatus(422);
         $this->postJson($url.'menus/edit', $data)->assertOk();
@@ -462,11 +503,29 @@ final class SuperAdminTest extends TestCase
         $this->assertSame([], Catalog::resolve($panels['shop'], Catalog::scope('shop', 'subject-a'))['menus']);
         $this->getJson('/api/admin/menus')->assertJsonPath('0.path', '/admin/workspace');
         $version = $this->getJson($url.'permissions/read?target_panel=shop')->assertOk()->json('version');
-        $this->postJson($url.'permissions/edit', ['target_panel' => 'shop', 'id' => 'workspace.read', 'label' => 'permission.workspace_read', 'active' => false, 'version' => $version, 'reason' => '停用'])->assertOk();
+        $this->postJson($url.'permissions/edit', ['target_panel' => 'shop', 'id' => 'orders.read', 'label' => 'permission.workspace_read', 'active' => false, 'version' => $version, 'reason' => '停用'])->assertOk();
         PanelStore::sync($panels);
         $this->assertSame([], Catalog::resolve($panels['shop'], Catalog::scope('shop', 'subject-b'))['permissions']);
-        $this->getJson('/api/admin/permissions')->assertJsonFragment(['admin.workspace.read']);
+        $this->getJson('/api/admin/permissions')->assertJsonFragment(['admin.manage.users.read']);
         $this->assertDatabaseHas('vma_events', ['panel' => 'admin', 'permission' => 'admin.manage.permissions.edit', 'status' => 200]);
+    }
+
+    public function test_builtin_home_is_not_persisted_or_granted_during_upgrade(): void
+    {
+        $panels = app(Registry::class)->all();
+        $role = DB::table('vma_roles')->where('panel', 'admin')->value('id');
+        DB::table('vma_permissions')->insert(['panel_id' => 'admin', 'code' => 'workspace.read', 'label' => 'permission.workspace_read']);
+        DB::table('vma_menus')->insert(['panel_id' => 'admin', 'code' => 'workspace', 'label' => 'menu.dashboard']);
+        DB::table('vma_permission_menus')->insert(['panel_id' => 'admin'] + PanelStore::binding('admin', 'workspace', 'workspace.read'));
+        RoleLinks::grant(['role_id' => $role, 'permission' => 'admin.workspace.read']);
+        DB::table('vma_role_menus')->insert(['panel_id' => 'admin', 'role_id' => $role] + PanelStore::binding('admin', 'workspace'));
+        PanelStore::sync($panels);
+        PanelStore::sync($panels);
+        $this->assertDatabaseMissing('vma_menus', ['code' => 'workspace']);
+        $this->assertDatabaseMissing('vma_permissions', ['code' => 'workspace.read']);
+        $this->assertDatabaseMissing('vma_role_permissions', ['permission' => 'admin.workspace.read']);
+        $this->assertDatabaseMissing('vma_role_menus', ['menu' => 'workspace']);
+        $this->assertDatabaseHas('vma_menus', ['code' => '_/access/users']);
     }
 
     public function test_menu_reordering_cannot_mix_groups_or_change_bindings(): void
@@ -474,12 +533,13 @@ final class SuperAdminTest extends TestCase
         $root = $this->postJson('/api/admin/login', ['username' => 'cmsadmin', 'password' => 'test-super'])->assertOk()->json('token');
         $url = '/api/admin/manage/menus/';
         $version = $this->withToken($root)->getJson($url.'read')->assertOk()->json('version');
-        $order = ['_/system/dictionary', '_/system/settings'];
-        $data = ['id' => $order[0], 'position' => 0, 'active' => true, 'version' => $version, 'label' => 'menu.dictionary', 'reason' => '调整菜单'];
+        $order = ['_/access/devices', '_/access/users', '_/access/roles', '_/access/permissions', '_/access/menus'];
+        $data = ['id' => $order[0], 'position' => 0, 'active' => true, 'version' => $version, 'label' => 'menu.devices', 'reason' => '调整菜单'];
         $this->postJson($url.'edit', $data + ['order' => [$order[0], 'workspace']])->assertStatus(422);
         $this->postJson($url.'edit', $data + ['order' => $order])->assertOk();
         $nav = collect($this->getJson('/api/admin/me')->json('navigation'))->pluck('id')->all();
-        $this->assertLessThan(array_search('settings', $nav), array_search('dictionary', $nav));
+        $this->assertNotContains('dictionary', $nav);
+        $this->assertLessThan(array_search('users', $nav), array_search('devices', $nav));
     }
 
     public function test_list_exports_recheck_scope_limit_fields_and_record_selection(): void
@@ -506,13 +566,13 @@ final class SuperAdminTest extends TestCase
         $audit = DB::table('vma_events')->latest('id')->first();
         $this->assertSame('current_page', json_decode($audit->details, true)['export']);
         $this->assertStringNotContainsString($trace, $audit->details);
-        $this->getJson('/api/admin/manage/menus/read?export_ids=workspace')->assertOk()->assertJsonCount(1, 'items')->assertJsonMissingPath('panels');
-        $this->getJson('/api/admin/manage/permissions/read?export_ids=workspace.read')->assertOk()->assertJsonCount(1, 'items');
+        $this->getJson('/api/admin/manage/menus/read?export_ids=_/access/users')->assertOk()->assertJsonCount(1, 'items')->assertJsonMissingPath('panels');
+        $this->getJson('/api/admin/manage/permissions/read?export_ids=manage.users.read')->assertOk()->assertJsonCount(1, 'items');
         $this->getJson('/api/admin/manage/roles/read?export_ids=1')->assertOk()->assertJsonMissingPath('items.0.permissions');
         DB::table('preview_accounts')->where('id', 2)->update(['password' => password_hash('test-second', PASSWORD_DEFAULT)]);
-        $role = DB::table('vma_user_roles')->where('account', '2')->value('role_id');
+        $role = DB::table('vma_role_users')->where('account', '2')->value('role_id');
         foreach (['admin.manage.users.read', 'admin.audit.admin.login'] as $key) {
-            DB::table('vma_role_permissions')->insertOrIgnore(['role_id' => $role, 'permission' => $key]);
+            RoleLinks::grant(['role_id' => $role, 'permission' => $key], true);
         }
         $normal = $this->postJson($login, ['username' => 'admin', 'password' => 'test-second'])->assertOk()->json('token');
         $this->withToken($normal)->getJson($users.'page=1')->assertOk()->assertJsonPath('can_export', false);
@@ -525,9 +585,9 @@ final class SuperAdminTest extends TestCase
     {
         $login = '/api/admin/login';
         $root = $this->postJson($login, ['username' => 'cmsadmin', 'password' => 'test-super'])->assertOk()->json('token');
-        $role = DB::table('vma_user_roles')->where('account', '2')->value('role_id');
+        $role = DB::table('vma_role_users')->where('account', '2')->value('role_id');
         foreach (['login', 'operation'] as $type) {
-            DB::table('vma_role_permissions')->insertOrIgnore(['role_id' => $role, 'permission' => 'admin.audit.admin.'.$type]);
+            RoleLinks::grant(['role_id' => $role, 'permission' => 'admin.audit.admin.'.$type], true);
         }
         DB::table('preview_accounts')->where('id', 2)->update(['password' => password_hash('test-second', PASSWORD_DEFAULT)]);
         $normal = $this->postJson($login, ['username' => 'admin', 'password' => 'test-second'])->assertOk()->json('token');
@@ -543,7 +603,7 @@ final class SuperAdminTest extends TestCase
         DB::table('vma_role_permissions')->where('role_id', $role)->whereIn('permission', ['admin.manage.login.statistics', 'admin.manage.login.analysis', 'admin.manage.operation.statistics'])->delete();
         $this->getJson($base.'login?statistics=basic')->assertForbidden();
         foreach (['statistics', 'analysis'] as $grant) {
-            DB::table('vma_role_permissions')->insert(['role_id' => $role, 'permission' => 'admin.manage.login.'.$grant]);
+            RoleLinks::grant(['role_id' => $role, 'permission' => 'admin.manage.login.'.$grant]);
             if ($grant === 'statistics') {
                 $this->getJson($base.'login?statistics=detail')->assertForbidden();
             }
@@ -584,5 +644,22 @@ final class SuperAdminTest extends TestCase
         $this->postJson($path.'/save', $data)->assertOk();
         $this->getJson($path.'?page_key=profile.devices')->assertJsonPath('columns.0.width', 310);
         $this->withToken($root)->getJson($path.'?page_key=profile.devices')->assertJsonPath('columns.0.width', 185);
+    }
+
+    public function test_numeric_grants_cannot_cross_panels_or_alias_another_permission(): void
+    {
+        DB::connection()->getSchemaBuilder()->enableForeignKeyConstraints();
+        $role = DB::table('vma_roles')->insertGetId(['panel' => 'admin', 'subject' => 'preview-admin', 'code' => 'empty']);
+        $first = DB::table('vma_permissions')->where('panel_id', 'admin')->first();
+        DB::table('vma_panels')->insert(['panel_id' => 'isolated', 'name' => 'Isolated', 'user_type' => 990]);
+        $foreign = DB::table('vma_permissions')->insertGetId(['panel_id' => 'isolated', 'code' => $first->code, 'label' => 'Isolated']);
+        foreach ([[$foreign, $first->qualified], [$first->id, 'admin.not-the-same']] as [$id,$key]) {
+            try {
+                DB::table('vma_role_permissions')->insert(['panel_id' => 'admin', 'role_id' => $role, 'permission_id' => $id, 'permission' => $key]);
+                $this->fail('Foreign or mismatched permission accepted');
+            } catch (QueryException $e) {
+                $this->assertStringContainsString('FOREIGN KEY', $e->getMessage());
+            }
+        }
     }
 }

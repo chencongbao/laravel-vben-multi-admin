@@ -42,7 +42,7 @@ return [
     'users' => '用户',
     'preview_accounts' => '用户',
     'vma_roles' => '角色',
-    'vma_user_roles' => '用户角色',
+    'vma_role_users' => '用户角色',
     'vma_role_permissions' => '角色权限',
     'vma_role_menus' => '角色菜单',
     'vma_permissions' => '权限',

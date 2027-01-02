@@ -6,6 +6,7 @@ use Chencongbao\LaravelVbenMultiAdmin\Http\Controllers\PanelController;
 use Chencongbao\LaravelVbenMultiAdmin\Http\PanelCall;
 use Chencongbao\LaravelVbenMultiAdmin\Panel\PanelLabels;
 use Chencongbao\LaravelVbenMultiAdmin\Services\Management\Operations;
+use Chencongbao\LaravelVbenMultiAdmin\Services\Management\PlatformConfiguration;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -26,7 +27,7 @@ final class AccountController extends PanelController
         $canShow = $call->access->canShow;
         $superAdmin = $call->session->superAdmin;
         $factor = $call->session->factor;
-        $managed = $call->access->panel['management'] ?? false;
+        $managed = ($panel['management'] ?? false) || ($panel['modules']['settings'] ?? false);
         $labelSources = $sources = [];
         if ($id === 'admin' && ! $factor->limited()) {
             foreach ($panel['log_sources'] ?? [] as $key => $source) {
@@ -39,13 +40,17 @@ final class AccountController extends PanelController
                 }
             }
         }
+        $platform = PlatformConfiguration::available($call);
+        if ($platform) {
+            $labelSources = $call->registry->all();
+        }
         $navigation = [];
         foreach ($panel['catalog']['menus'] as $item) {
-            if (str_starts_with($item['id'], '_/') && $item['active'] && $canShow($item['permission'], $item['id'])) {
+            if (! in_array($item['id'], ['_/access/roles', '_/access/permissions', '_/access/menus'], true) && str_starts_with($item['id'], '_/') && $item['active'] && $canShow($item['permission'], $item['id'])) {
                 $navigation[] = ['id' => basename($item['id']), 'label' => $item['label'], 'position' => $item['position']];
             }
         }
 
-        return [200, 'ok', ['super_admin' => $superAdmin, 'navigation' => $id === 'admin' ? $navigation : null, 'labels' => PanelLabels::messages($panel, $labelSources), 'log_sources' => array_map(fn ($source) => ['id' => $source['id']], $sources), 'username' => $request->attributes->get('vma.login'), 'panel' => $id, 'name' => $panel['name'], 'path' => $panel['path'], 'account' => $context->account, 'welcome' => $managed && ! $factor->limited() ? Operations::welcome($context) : null, 'enrollment_required' => $factor->limited()]];
+        return [200, 'ok', ['platform' => $platform, 'super_admin' => $superAdmin, 'navigation' => $id === 'admin' ? $navigation : null, 'labels' => PanelLabels::messages($panel, $labelSources), 'log_sources' => array_map(fn ($source) => ['id' => $source['id']], $sources), 'username' => $request->attributes->get('vma.login'), 'panel' => $id, 'name' => $panel['name'], 'path' => $panel['path'], 'account' => $context->account, 'welcome' => $managed && ! $factor->limited() ? Operations::welcome($context) : null, 'enrollment_required' => $factor->limited()]];
     }
 }

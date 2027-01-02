@@ -8,7 +8,8 @@ import { Button, Input, Modal } from 'ant-design-vue';
 import PanelTitle from './components/PanelTitle.vue';
 import { activeLocale } from './languages';
 import { panel } from './panel';
-import { api } from './session';
+import { usePlatform } from './platform';
+const { api } = usePlatform();
 
 type Renderer = (
     box: HTMLElement,

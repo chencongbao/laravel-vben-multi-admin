@@ -1,4 +1,7 @@
 {
+    "platform": "Developer Settings",
+    "configuration": "System Configuration",
+    "chooseOrganization": "Select organization",
     "blacklist": "Login IP blacklist",
     "dashboard": "Dashboard",
     "home": "Home",
@@ -6,7 +9,6 @@
     "access": "Users & Access",
     "system": "System Management",
     "settings": "System Settings",
-    "dictionary": "Data Dictionary",
     "users": "User Management",
     "roles": "Role Management",
     "permissions": "Permissions",

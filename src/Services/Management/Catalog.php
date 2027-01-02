@@ -3,6 +3,7 @@
 namespace Chencongbao\LaravelVbenMultiAdmin\Services\Management;
 
 use Chencongbao\LaravelVbenMultiAdmin\Management\Denied;
+use Chencongbao\LaravelVbenMultiAdmin\Models\Management\Role;
 use Illuminate\Support\Facades\DB;
 use LogicException;
 
@@ -10,7 +11,6 @@ final class Catalog
 {
     public const OPERATIONS = [
         'settings' => ['read', 'edit'],
-        'dictionary' => ['read', 'create', 'edit'],
         'users' => ['read', 'create', 'edit', 'assign', 'batch'],
         'roles' => ['read', 'create', 'edit', 'grant', 'menus', 'batch'],
         'permissions' => ['read', 'edit'],
@@ -73,7 +73,9 @@ final class Catalog
         return $panel['id'] === 'admin' && ($panel['management'] ?? false) === true
             && ($panel['super_admin_subject'] ?? null) === $subject
             && (string) ($account->id ?? '') === '1' && ($account->username ?? null) === 'cmsadmin'
-            && (bool) ($account->protected ?? false);
+            && (bool) ($account->protected ?? false)
+            && DB::table('vma_roles as r')->join('vma_role_users as u', 'u.role_id', '=', 'r.id')
+                ->where(['u.panel_id' => 'admin', 'r.panel' => 'admin', 'r.subject' => $subject, 'r.code' => Role::SUPER_ADMIN, 'r.active' => true, 'r.managed' => false, 'u.account' => '1'])->exists();
     }
 
     public static function scope(string $panel, string $subject): string
@@ -107,7 +109,7 @@ final class Catalog
             $reserved = str_starts_with($key, 'manage.') || str_starts_with($key, 'audit.');
             $base = $definitions->get($key);
             $row = $settings->get('permissions:'.$key);
-            $permissions[$key] = ['id' => $key, 'label' => $row->label ?? $base->label ?? $label,
+            $permissions[$key] = ['id' => $key, 'record_id' => $base->id ?? null, 'label' => $row->label ?? $base->label ?? $label,
                 'group' => PanelStore::group($key), 'reserved' => $reserved,
                 'active' => $reserved || (($base->active ?? true) && ($row->active ?? true))];
             if (! $permissions[$key]['active']) {
@@ -124,9 +126,9 @@ final class Catalog
                 throw new Denied('unmanaged_definition');
             }
             $row = $settings->get('menus:'.$key);
-            $menus[$key] = ['id' => $key, 'label' => $row->label ?? $base->label ?? $entry['title'],
+            $menus[$key] = ['id' => $key, 'record_id' => $base->id ?? null, 'label' => $row->label ?? $base->label ?? $entry['title'],
                 'group' => $entry['parent'] ?? 'workspace', 'permission' => $entry['permission'],
-                'active' => (bool) (($base->active ?? true) && ($row->active ?? true)),
+                'active' => (bool) (($base->show ?? true) && ($base->active ?? true) && ($row->active ?? true)),
                 'position' => (int) ($row->position ?? $base->position ?? $i)];
         }
         uasort($menus, fn ($a, $b) => $a['position'] <=> $b['position']);

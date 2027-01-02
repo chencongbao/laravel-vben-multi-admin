@@ -14,7 +14,7 @@ final class RoleActions
     public function roles(string $verb, array $data): void
     {
         if ($verb === 'create') {
-            if ($this->access->roleQuery()->where('code', $data['code'])->exists()) {
+            if (($this->access->ctx->panel === 'admin' && in_array($data['code'], [Models\Management\Role::SUPER_ADMIN, Models\Management\Role::ADMIN], true)) || $this->access->roleQuery()->where('code', $data['code'])->exists()) {
                 throw new Denied('duplicate_role', 409);
             }
             $model = new Models\Management\Role;
@@ -26,7 +26,7 @@ final class RoleActions
         }
         if ($verb === 'logs') {
             $row = $this->access->roleQuery()->where('id', $data['id'])->lockForUpdate()->first();
-            if (! $this->access->superAdmin || ! $row || array_diff($data['permissions'], array_keys(Catalog::logGrants($this->access->panel['log_sources'] ?? [])))) {
+            if (! $this->access->superAdmin || ! $row || $row->code === Models\Management\Role::SUPER_ADMIN || array_diff($data['permissions'], array_keys(Catalog::logGrants($this->access->panel['log_sources'] ?? [])))) {
                 throw new Denied('log_grant_denied');
             }
             $this->access->meta['target_name'] = $row->label ?? $row->code;
@@ -34,7 +34,7 @@ final class RoleActions
             $this->access->meta += ['before' => array_values(array_intersect($this->access->roleKeys($row->id), $this->access->logKeys())), 'after' => $keys];
             DB::table('vma_role_permissions')->where('role_id', $row->id)->whereIn('permission', $this->access->logKeys())->delete();
             foreach ($keys as $key) {
-                DB::table('vma_role_permissions')->insert(['role_id' => $row->id, 'permission' => $key]);
+                RoleLinks::grant(['role_id' => $row->id, 'permission' => $key]);
             }
 
             return;
@@ -74,7 +74,7 @@ final class RoleActions
         $this->access->meta += ['before' => array_values(array_diff($this->access->roleKeys($row->id), $this->access->logKeys())), 'after' => $keys];
         DB::table('vma_role_permissions')->where('role_id', $row->id)->whereNotIn('permission', $this->access->logKeys())->delete();
         foreach ($keys as $key) {
-            DB::table('vma_role_permissions')->insert(['role_id' => $row->id, 'permission' => $key]);
+            RoleLinks::grant(['role_id' => $row->id, 'permission' => $key]);
         }
     }
 }

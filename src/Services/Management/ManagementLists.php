@@ -4,6 +4,7 @@ namespace Chencongbao\LaravelVbenMultiAdmin\Services\Management;
 
 use Chencongbao\LaravelVbenMultiAdmin\Contracts\PanelUserDirectory;
 use Chencongbao\LaravelVbenMultiAdmin\Management\Denied;
+use Chencongbao\LaravelVbenMultiAdmin\Models\Management\Role;
 use Chencongbao\LaravelVbenMultiAdmin\Services\Profile\MailCenter;
 use Chencongbao\LaravelVbenMultiAdmin\Statistics\ListStatistics;
 use Illuminate\Support\Collection;
@@ -15,8 +16,9 @@ final class ManagementLists
     private function roleView(object $row, array $keys, bool $owned): array
     {
         $view = ['id' => (int) $row->id, 'code' => $row->code, 'label' => $row->label ?? $row->code, 'active' => (bool) $row->active, 'editable' => $this->access->manageable($row, $keys, $owned)];
+        $view['super_admin'] = $this->access->ctx->panel === 'admin' && $row->code === Role::SUPER_ADMIN && ! $row->managed;
         if ($this->access->can('menus.read')) {
-            $view['menus'] = $row->menu_paths === null ? array_keys($this->access->panel['catalog']['menus']) : json_decode($row->menu_paths, true, flags: JSON_THROW_ON_ERROR);
+            $view['menus'] = $row->menu_paths === null ? array_keys($this->access->panel['catalog']['menus']) : array_values(array_diff(json_decode($row->menu_paths, true, flags: JSON_THROW_ON_ERROR), ['_/system/dictionary', 'workspace']));
         }
         if ($this->access->can('permissions.read')) {
             $view['permissions'] = $keys;
@@ -52,7 +54,7 @@ final class ManagementLists
         }
         $ids = $rows->pluck('id')->map(fn ($id) => (string) $id)->all();
         $mail = MailCenter::statuses($this->access->scope, $ids);
-        $roles = $this->access->can('roles.read') ? $this->access->roleQuery()->join('vma_user_roles', 'role_id', '=', 'vma_roles.id')->whereIn('account', $ids)->orderBy('role_id')->get(['account', 'role_id', 'label', 'code'])->groupBy('account') : collect();
+        $roles = $this->access->can('roles.read') ? $this->access->roleQuery()->join('vma_role_users', 'role_id', '=', 'vma_roles.id')->whereIn('account', $ids)->orderBy('role_id')->get(['account', 'role_id', 'label', 'code'])->groupBy('account') : collect();
 
         return $rows->map(fn ($row) => $this->userView($row, $mail[$row->id], $roles->get($row->id, collect())))->all();
     }
@@ -119,7 +121,7 @@ final class ManagementLists
                     array_push($extra['choices'], ...$this->roleRows($rows, true));
                 });
             }
-            if (! $users && $this->access->superAdmin) {
+            if (! $users && $this->access->superAdmin && $this->access->ctx->panel === 'admin') {
                 $extra['logChoices'] = [];
                 foreach (Catalog::logGrants($this->access->panel['log_sources'] ?? []) as $key => $label) {
                     $extra['logChoices'][] = ['value' => $key, 'label' => $label];
@@ -142,7 +144,7 @@ final class ManagementLists
                 $items = array_filter($items, fn ($item) => ! $item['reserved'] || in_array($this->access->ctx->panel.'.'.$item['id'], $this->access->ctx->permissions, true));
             }
             $size = max(count($items), 1);
-            $items = array_filter($items, fn ($row) => (! isset($input['id']) || $row['id'] === $input['id']) && ($active === null || $active === $row['active']) && mb_stripos($row['id'].' '.$row['label'], $q) !== false);
+            $items = array_filter($items, fn ($row) => (! isset($input['id']) || $row['id'] === $input['id'] || (string) ($row['record_id'] ?? '') === (string) $input['id']) && ($active === null || $active === $row['active']) && mb_stripos($row['id'].' '.$row['label'], $q) !== false);
             $total = count($items);
             $items = array_values(array_slice($items, ($page - 1) * $size, $size));
             foreach ($items as &$item) {

@@ -1,3 +1,5 @@
+import type { PlatformTarget } from './platform';
+
 import { computed, ref } from 'vue';
 
 import { $t } from '@vben/locales';
@@ -25,6 +27,7 @@ const me = ref<{
     name: string;
     navigation?: Navigation;
     panel: string;
+    platform?: PlatformTarget[];
     super_admin?: boolean;
     welcome?: null | string;
 }>();
@@ -32,7 +35,6 @@ const menus = ref<{ path: string; title: string }[]>([]);
 const permissions = ref<string[]>([]);
 const modules = [
     { id: 'settings', label: 'menu.settings' },
-    { id: 'dictionary', label: 'menu.dictionary' },
     { id: 'users', label: 'menu.users' },
     { id: 'roles', label: 'menu.roles' },
     { id: 'permissions', label: 'menu.permissions' },
@@ -106,6 +108,7 @@ async function refresh() {
             const previous = JSON.stringify([
                 permissions.value,
                 menus.value,
+                me.value?.platform,
                 me.value?.navigation,
                 me.value?.log_sources,
                 me.value?.super_admin,
@@ -115,10 +118,12 @@ async function refresh() {
                     labels?: Labels;
                     log_sources?: LogSource[];
                     navigation?: Navigation;
+                    platform?: PlatformTarget[];
                     super_admin?: boolean;
                 }>('me');
                 if (now !== epoch || !me.value) return;
                 me.value.super_admin = info.super_admin;
+                me.value.platform = info.platform;
                 me.value.navigation = info.navigation;
                 me.value.labels = info.labels;
                 me.value.log_sources = info.log_sources;
@@ -128,6 +133,7 @@ async function refresh() {
                 JSON.stringify([
                     a,
                     b,
+                    me.value?.platform,
                     me.value?.navigation,
                     me.value?.log_sources,
                     me.value?.super_admin,
@@ -149,6 +155,7 @@ async function api<T>(
     endpoint: string,
     body?: object,
     signal?: AbortSignal,
+    target?: { id: string; scope?: string },
 ): Promise<T> {
     const now = epoch;
     const res = await fetch(panel.api_prefix + '/' + endpoint, {
@@ -157,6 +164,12 @@ async function api<T>(
         credentials: 'same-origin',
         redirect: 'error',
         headers: {
+            ...(target
+                ? {
+                      'X-VMA-Target': target.id,
+                      'X-VMA-Scope': target.scope ?? '',
+                  }
+                : {}),
             Accept: 'application/json',
             'Accept-Language': activeLocale.value,
             'Content-Type': 'application/json',
@@ -228,6 +241,7 @@ async function loadSession(target?: string) {
         otp_required?: boolean;
         panel: string;
         path: string;
+        platform?: PlatformTarget[];
         username: string;
     }>('me');
     if (info.panel !== panel.id || info.path !== panel.path)

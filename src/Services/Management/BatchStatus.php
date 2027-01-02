@@ -25,7 +25,7 @@ final class BatchStatus
             if ($members->count() !== count($ids) || $members->contains(fn ($member) => ! $this->access->editable($member))) {
                 throw new Denied('member_protected');
             }
-            $assigned = $this->access->roleQuery()->join('vma_user_roles', 'role_id', '=', 'vma_roles.id')->whereIn('account', array_map('strval', $ids))->distinct()->pluck('role_id');
+            $assigned = $this->access->roleQuery()->join('vma_role_users', 'role_id', '=', 'vma_roles.id')->whereIn('account', array_map('strval', $ids))->distinct()->pluck('role_id');
             $this->access->lockedRoles($assigned->all());
         } else {
             $roles = $this->access->lockedRoles($ids);

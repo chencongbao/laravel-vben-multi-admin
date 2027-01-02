@@ -42,7 +42,7 @@ return [
     'users' => 'Users',
     'preview_accounts' => 'Users',
     'vma_roles' => 'Roles',
-    'vma_user_roles' => 'User roles',
+    'vma_role_users' => 'User roles',
     'vma_role_permissions' => 'Role permissions',
     'vma_role_menus' => 'Role menus',
     'vma_permissions' => 'Permissions',

@@ -12,7 +12,7 @@ final class ActivityJournal
 {
     private array $entries = [];
 
-    public function __construct(private readonly Context $ctx, private readonly int $type) {}
+    public function __construct(private readonly Context $ctx, private readonly int $type, private readonly ?Context $owner = null) {}
 
     public static function current(): ?self
     {
@@ -21,10 +21,10 @@ final class ActivityJournal
 
     public function capture(Model $model, array $old, array $new, string $kind, ?string $action = null, ?string $note = null): void
     {
-        ActivitySchema::assertOwner($model, $this->ctx, $this->type);
+        ActivitySchema::assertOwner($model, $this->owner ?? $this->ctx, $this->type);
         $id = (string) $model->getKey();
         $key = json_encode([$model->getTable(), $id], JSON_THROW_ON_ERROR);
-        $entry = ActivitySchema::snapshot($model, $old, $new, $this->ctx);
+        $entry = ActivitySchema::snapshot($model, $old, $new, $this->owner ?? $this->ctx);
         if (! $entry['before'] && ! $entry['after'] && empty($entry['model_activity']['masked']) && ! $action) {
             return;
         }
@@ -67,7 +67,7 @@ final class ActivityJournal
         if (! $entries) {
             return;
         }
-        $common = array_intersect_key($details, array_flip(['session', 'roles', 'device', 'user_type', 'super_admin']));
+        $common = array_intersect_key($details, array_flip(['session', 'roles', 'device', 'user_type', 'super_admin', 'target_panel']));
         $primary = array_shift($entries);
         $details = $primary + $details;
         foreach ($entries as $entry) {

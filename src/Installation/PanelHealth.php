@@ -43,7 +43,7 @@ final readonly class PanelHealth
             $errors[] = 'Incompatible identity provider';
         }
         try {
-            foreach (['personal_access_tokens', 'vma_events', 'vma_login_blacklists', 'vma_login_protection', 'vma_devices', 'vma_roles', 'vma_user_roles', 'vma_role_permissions'] as $table) {
+            foreach (['personal_access_tokens', 'vma_events', 'vma_login_blacklists', 'vma_login_protection', 'vma_devices', 'vma_roles', 'vma_role_users', 'vma_role_permissions'] as $table) {
                 if (! Schema::hasTable($table)) {
                     $errors[] = "Missing $table";
                 }

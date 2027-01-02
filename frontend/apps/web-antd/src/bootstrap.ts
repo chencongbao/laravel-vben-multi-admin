@@ -60,10 +60,22 @@ export async function bootstrap() {
         ([locale, labels]) => {
             const current = labels?.[locale];
             const base = messages(locale);
+            const menu: Record<string, string> = {
+                ...base.menu,
+                ...current?.menu,
+            };
+            for (const target of me.value?.platform ?? []) {
+                const key = target.id.replaceAll('-', '_');
+                for (const fn of target.functions)
+                    menu['platform_' + fn + '_' + key] =
+                        menu['source_audit_' + key] +
+                        ' · ' +
+                        menu[fn === 'settings' ? 'configuration' : fn];
+            }
             // 授权或账号切换后移除上一用户的菜单和权限文案。
             i18n.global.setLocaleMessage(locale, {
                 ...i18n.global.getLocaleMessage(locale),
-                menu: { ...base.menu, ...current?.menu },
+                menu,
                 permission: { ...base.permission, ...current?.permission },
             });
         },

@@ -80,3 +80,27 @@ test('menu extensions require current panel grants and enabled extensions', () =
         undefined,
     );
 });
+test('workspace falls back without authorizing protected views', () => {
+    const builtin = { path: 'workspace' };
+    assert.equal(
+        pageFor([builtin], '/shop/workspace', '/shop', 'shop', [], true),
+        builtin,
+    );
+    assert.equal(
+        pageFor(
+            [{ path: 'orders' }],
+            '/shop/orders',
+            '/shop',
+            'shop',
+            [],
+            true,
+        ),
+        false,
+    );
+    const page = { path: 'workspace', permission: 'reports.read' };
+    const lookup = (grants) =>
+        pageFor([page], '/shop/workspace', '/shop', 'shop', grants, true);
+    assert.equal(lookup([]), undefined);
+    assert.equal(lookup(['admin.reports.read']), undefined);
+    assert.equal(lookup(['shop.reports.read']), page);
+});

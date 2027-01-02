@@ -14,6 +14,7 @@ use Chencongbao\LaravelVbenMultiAdmin\Services\Auth\SessionAuthenticator;
 use Chencongbao\LaravelVbenMultiAdmin\Services\Logs\ActivityJournal;
 use Chencongbao\LaravelVbenMultiAdmin\Services\Logs\Audit;
 use Chencongbao\LaravelVbenMultiAdmin\Services\Management\Catalog;
+use Chencongbao\LaravelVbenMultiAdmin\Services\Management\PlatformConfiguration;
 use Chencongbao\LaravelVbenMultiAdmin\Services\Security\RequestProtection;
 use Closure;
 use Illuminate\Http\JsonResponse;
@@ -45,6 +46,10 @@ final class Gateway
                 // Lock before the first consistent read, so a queued writer sees the latest grants.
                 if ((str_starts_with($endpoint, 'manage/') || str_starts_with($endpoint, 'business/')) && $request->isMethod('post')) {
                     Catalog::lock(hash('sha256', 'write:'.$panel['id']));
+                    $target = $request->header('X-VMA-Target');
+                    if ($panel['id'] === 'admin' && is_string($target) && $target !== 'admin' && isset($this->registry->all()[$target])) {
+                        Catalog::lock(hash('sha256', 'write:'.$target));
+                    }
                 }
                 [$status,$reason,$data] = $this->dispatch($request, $panel, $endpoint, $handler, $event, $details);
                 if ($status !== 200) {
@@ -134,9 +139,11 @@ final class Gateway
         }
         $access = PanelAccess::resolve($this->registry, $session, $request, $panel, $endpoint, $event, $details);
         $current = $request->attributes->get(PanelContext::class);
-        $request->attributes->set(PanelContext::class, $current->authenticated($access->context, $session->superAdmin));
-        $request->attributes->set(ActivityJournal::class, new ActivityJournal($access->context, (int) $details['user_type']));
+        $request->attributes->set(PanelContext::class, $current->authenticated($access->context, $session->superAdmin, $access->roleCodes));
         $call = new PanelCall($request, $endpoint, $session, $access, $this->registry, $identity);
+
+        $call = PlatformConfiguration::scope($call, $details);
+        $request->attributes->set(ActivityJournal::class, new ActivityJournal($access->context, (int) $call->access->panel['user_type'], $call->access->context));
 
         return $handler($call, $event, $details);
     }

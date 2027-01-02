@@ -84,7 +84,7 @@ unset VMA_PREVIEW_PASSWORD
 2. 默认运行 `php artisan multi-admin:install`。沿用旧迁移文件名，已存在的兼容 Sanctum 表可直接复用。包自动加载基础表及管理模块迁移，执行迁移前在隔离库审核 `php artisan migrate --pretend`。
 3. 默认使用 Services/PanelDirectory 与 Models/User。需要改用宿主认证时，实现 `Contracts/IdentityProvider`，在发布的配置中指定 `identity_provider`。账号模型需支持 Authenticatable 和 HasApiTokens。认证实现负责密码验证及所需的二次挑战。每次 activeSubject 调用必须检查账号、唯一扩展和主体状态，返回稳定且全局唯一的主体键，如 `merchant:42`。不合格返回 null。认证、令牌、角色与审计应使用同一数据库连接。
 4. 仅在使用自定义认证并单独发布目录时运行 `php artisan vendor:publish --tag=multi-admin-install`，首次安装只发布 Admin 配置，不创建业务账号。参考 `stubs/Panels`，为每个入口建立 `app/Panels/<Name>/panel.php` 和 `permissions.php`。可选 `menus.php` 和 `routes.php`。修改后重建路由和配置缓存。缺少身份实现、重复编号、路径冲突或未声明权限会阻断注册。
-5. 宿主授权流程负责写入 `vma_roles`、`vma_user_roles` 和 `vma_role_permissions`。文件限定可执行范围，vma_panels、vma_permissions、vma_menus、vma_permission_menus 保存目录，vma_role_menus 保存角色菜单范围。新增后台自动同步，其他端菜单和权限定义由 Admin 的受保护超级管理员集中维护。角色关联时写完整权限码，如 `admin.workspace.read`。每次请求将有效角色授权与当前入口声明取交集。没有隐式超管。
+5. 宿主授权流程负责写入 `vma_roles`、`vma_role_users` 和 `vma_role_permissions`。文件限定可执行范围，vma_panels、vma_permissions、vma_menus、vma_permission_menus 保存目录，vma_role_menus 保存角色菜单范围。新增后台自动同步，其他端菜单和权限定义由 Admin 的受保护超级管理员集中维护。角色关联时写完整权限码，如 `admin.workspace.read`。每次请求将有效角色授权与当前入口声明取交集。没有隐式超管。
 6. 宿主由 Frontend/Entry.php 注入当前页面的 panel 元数据。每个 panel.php 独立设置 id、name、user_type、path、api_prefix、brand、color、logo。未配置的路径返回 404。新增后台默认使用通用工作台，可在 frontend/apps/web-antd/src/panels/<id>/Workspace.vue 自定义后构建。Vben 工作区通用源码来自本机既有 5.7 Starter，许可证见 [frontend/LICENSE](frontend/LICENSE)。未引入旧单后台的业务页面或 PHP 包。
 
 ## 接口
@@ -153,13 +153,13 @@ unset VMA_PREVIEW_PASSWORD
 
 升级异常时冻结相关入口并保全因子和审计数据。禁止回退到跳过双重认证的旧应用版本。验证恢复前不可重开受影响的登录入口。
 
-## 系统设置与数据字典
+## 系统设置
 
 包按配置目录发现后台，空目录不创建后台。宿主首次只配置 Admin 即可，其他端分别添加后端 panel.php、权限和对应前端入口。Console 和 Studio 仅用于自动化测试。
 
-- 使用前先在测试库应用 000004 迁移。仅为开启 management 的后台注册接口，由宿主明确授予带后台前缀的 manage.settings.read / edit 和 manage.dictionary.read / create / edit。写操作同时需要对应读取权限。
-- 工作台欢迎语对本主体已完成认证的成员可见，字典每页可选 10、20、50 条。禁止填写凭据、个人资料等敏感内容。入口、授权和双重认证策略仍由宿主配置。
-- 字典分类与编码只能创建时指定，同主体同分类内编码唯一。排序较小的优先，停用保留记录。已授权的业务 Action 可用 (new Operations($context))->options($category) 获取当前主体启用项。Context 由网关传入。
+- 使用前先在测试库应用 000004 迁移。仅为开启 management 的后台注册接口，由宿主明确授予带后台前缀的 manage.settings.read / edit。写操作同时需要对应读取权限。
+- 工作台欢迎语对本主体已完成认证的成员可见。禁止填写凭据、个人资料等敏感内容。入口、授权和双重认证策略仍由宿主配置。
+- 数据字典已下线，旧接口返回 404。保留历史数据表和审计记录，无需回滚迁移。
 - 写入需要原因和当前模块版本，冲突后重新加载。上线前在 MySQL 独立验证主体隔离、并发锁和审计故障。异常时先撤销新增权限，回退应用版本并保留数据。迁移回滚会删除两张新表，须先备份并核实恢复方案。
 
 ## 登录偏好和邮箱找回
@@ -201,7 +201,7 @@ unset VMA_PREVIEW_PASSWORD
 
 ## Admin 内置超级管理员
 
-本项目本地预览的 Admin 配置指定 super_admin_subject 为 preview-admin。仅当管理功能已开启，后台 ID 为 admin，主体与该配置严格匹配，受保护账号的主键与认证 ID 均为 1，用户名为 cmsadmin 时，才免角色授权。启用的已注册权限和菜单自动生效。用户类型、主体边界、登录验证、二次验证、业务策略、受保护对象、授权范围与审计仍然生效。操作审计通过 super_admin 标记权限来源。
+本项目本地预览的 Admin 配置指定 super_admin_subject 为 preview-admin。仅当管理功能已开启，后台 ID 为 admin，主体与该配置严格匹配，受保护账号的主键与认证 ID 均为 1，用户名为 cmsadmin 且绑定启用的受保护 super_admin 角色时，才免逐项授权。管理员角色 admin 默认无业务授权。启用的已注册权限和菜单自动生效。用户类型、主体边界、登录验证、二次验证、业务策略、受保护对象、授权范围与审计仍然生效。操作审计通过 super_admin 标记权限来源。
 
 本地预览 ID 2 为 admin，继续使用原管理员角色。账号调整前的历史日志保留原始 ID，分界事件为 local/account-migration。新建本地预览库使用独立随机初始密码，已有库不会自动覆盖密码。其他宿主默认不启用该特权，需自行核验固定账号和主体后配置。撤销特权时移除 super_admin_subject 并撤销相关会话，先确认 ID 2 仍能管理后台。前端版本回滚不会恢复账号或角色映射。
 

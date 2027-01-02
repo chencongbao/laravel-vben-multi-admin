@@ -87,7 +87,7 @@ final class UserActions
         );
         Models\Management\AccountRole::query()->toBase()->where('account', (string) $row->getAttribute('id'))->whereIn('role_id', $current)->delete();
         foreach ($data['roles'] as $id) {
-            Models\Management\AccountRole::query()->toBase()->insert(['account' => (string) $row->getAttribute('id'), 'role_id' => $id]);
+            RoleLinks::attach(['account' => (string) $row->getAttribute('id'), 'role_id' => $id]);
         }
         AccountTokens::query($row)->delete();
     }

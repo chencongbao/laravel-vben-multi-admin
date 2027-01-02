@@ -227,14 +227,14 @@ final class ManagementTest extends TestCase
         $this->save('roles/grant', ['id' => 3, 'permissions' => ['reports.read']]);
         $this->save('users/assign', ['id' => 3, 'roles' => [3]]);
         $reader = $this->postJson('/api/console/login', ['username' => 'reader', 'password' => 'demo-pass-123456'])->assertOk()->json('token');
-        $this->withToken($reader)->getJson('/api/console/menus')->assertExactJson([['title' => '报表', 'path' => '/console/reports']]);
+        $this->withToken($reader)->getJson('/api/console/menus')->assertExactJson([['title' => 'menu.dashboard', 'path' => '/console/workspace'], ['title' => '报表', 'path' => '/console/reports']]);
         foreach (['users', 'roles', 'permissions', 'menus'] as $resource) {
             $this->getJson($this->base.$resource.'/read')->assertForbidden();
         }
         $this->postJson($this->base.'roles/create', [])->assertForbidden();
         $this->withToken($this->token);
         $this->save('menus/edit', ['id' => 'reports', 'position' => 0, 'label' => 'menu.reports', 'active' => false]);
-        $this->withToken($reader)->getJson('/api/console/menus')->assertExactJson([]);
+        $this->withToken($reader)->getJson('/api/console/menus')->assertExactJson([['title' => 'menu.dashboard', 'path' => '/console/workspace']]);
         $this->getJson('/api/console/permissions')->assertExactJson(['console.reports.read']);
         $this->withToken($this->token);
         $this->save('permissions/edit', ['id' => 'reports.read', 'label' => '报表', 'active' => false]);
@@ -277,7 +277,7 @@ final class ManagementTest extends TestCase
         $this->save('users/assign', ['id' => 3, 'roles' => [3, 2]], 403);
         $this->save('users/assign', ['id' => 1, 'roles' => [3]], 403);
         $this->save('permissions/edit', ['id' => 'manage.users.edit', 'label' => 'change', 'active' => true], 403);
-        $this->assertDatabaseMissing('vma_user_roles', ['account' => '3']);
+        $this->assertDatabaseMissing('vma_role_users', ['account' => '3']);
         $this->assertDatabaseMissing('vma_role_permissions', ['role_id' => 3]);
         $this->assertDatabaseHas('vma_events', ['reason' => 'delegation_denied']);
     }
@@ -301,10 +301,10 @@ final class ManagementTest extends TestCase
         $this->save('roles/menus', ['id' => 3, 'menus' => ['reports']]);
         $this->save('users/assign', ['id' => 3, 'roles' => [3]]);
         $reader = $this->postJson('/api/console/login', ['username' => 'reader', 'password' => 'demo-pass-123456'])->assertOk()->json('token');
-        $this->withToken($reader)->getJson('/api/console/menus')->assertExactJson([]);
+        $this->withToken($reader)->getJson('/api/console/menus')->assertExactJson([['title' => 'menu.dashboard', 'path' => '/console/workspace']]);
         $this->getJson('/api/console/permissions')->assertExactJson(['console.workspace.read']);
         $this->withToken($this->token);
-        $this->save('roles/menus', ['id' => 3, 'menus' => ['workspace']]);
+        $this->save('roles/menus', ['id' => 3, 'menus' => ['workspace']], 403);
         $this->withToken($reader)->getJson('/api/console/menus')->assertJsonPath('0.path', '/console/workspace');
     }
 

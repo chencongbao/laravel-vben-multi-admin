@@ -7,6 +7,7 @@ use Chencongbao\LaravelVbenMultiAdmin\Panel\Context;
 use Chencongbao\LaravelVbenMultiAdmin\Services\Auth\RecoveryMail;
 use Chencongbao\LaravelVbenMultiAdmin\Services\Management\Catalog;
 use Chencongbao\LaravelVbenMultiAdmin\Services\Management\Operations;
+use Chencongbao\LaravelVbenMultiAdmin\Services\Management\RoleLinks;
 use Chencongbao\LaravelVbenMultiAdmin\Services\Settings\PanelMailer;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
@@ -72,38 +73,29 @@ final class OperationsTest extends TestCase
         $url = $this->base.'settings/edit';
         $this->postJson($url, $body + ['subject' => 'other'])->assertStatus(422);
         $this->postJson($url, array_replace($body, ['page_size' => 99]))->assertStatus(422);
-        $this->postJson($url, array_replace($body, ['version' => $this->read('dictionary')['version']]))->assertStatus(409);
+        $this->postJson($url, array_replace($body, ['version' => hash('sha256', 'stale')]))->assertStatus(409);
         $this->postJson($url, $body)->assertOk();
         $this->postJson($url, $body)->assertStatus(409);
         $this->getJson('/api/console/me')->assertJsonPath('welcome', '测试工作台');
-        $this->assertSame(20, $this->read('dictionary')['page_size']);
+        $this->save('settings/edit', ['welcome' => '测试工作台']);
+        $this->assertSame(20, $this->read('settings')['items'][0]['page_size']);
         $this->assertNull(Operations::welcome(new Context('console', '1', 'other', [])));
         $this->assertNull(Operations::welcome(new Context('studio', '1', 'preview-console', [])));
         $this->assertStringNotContainsString('测试工作台', DB::table('vma_events')->get()->toJson(JSON_UNESCAPED_UNICODE));
         DB::table('vma_role_permissions')->where('permission', 'console.manage.settings.edit')->delete();
         $this->postJson($url, $body)->assertForbidden();
-        DB::table('vma_role_permissions')->where('permission', 'console.manage.dictionary.read')->delete();
-        $this->getJson($this->base.'dictionary/read')->assertForbidden();
     }
 
-    public function test_dictionary_scope_and_immutable_keys(): void
+    public function test_dictionary_endpoints_are_removed_even_with_legacy_grants(): void
     {
-        $data = ['label' => 'Ready', 'position' => 3, 'active' => true];
-        $key = ['category' => 'state', 'code' => 'in_queue'];
-        $foreign = DB::table('vma_dictionary')->insertGetId(['scope' => Catalog::scope('console', 'other')] + $key + $data);
-        $this->save('dictionary/create', $key + $data);
-        $this->save('dictionary/create', $key + $data, 409);
-        $this->save('dictionary/edit', ['id' => $foreign] + $data, 403);
-        $this->save('dictionary/edit', ['id' => 99999] + $data, 403);
-        $r = $this->getJson($this->base.'dictionary/read?q=in_queue')->assertOk()->assertJsonPath('total', 1)->json('items.0');
-        $this->assertArrayNotHasKey('scope', $r);
-        $ops = new Operations(new Context('console', '1', 'preview-console', []));
-        $this->assertSame(['in_queue' => 'Ready'], $ops->options('state'));
-        $this->save('dictionary/edit', $r, 422);
-        $this->save('dictionary/edit', ['id' => $r['id'], 'active' => false] + $data);
-        $this->assertSame([], $ops->options('state'));
-        $this->assertDatabaseHas('vma_dictionary', ['id' => $foreign, 'active' => 1]);
-        $this->getJson($this->base.'dictionary/read?subject=other')->assertStatus(422);
+        $role = DB::table('vma_roles')->where('panel', 'console')->value('id');
+        RoleLinks::grant(['role_id' => $role, 'permission' => 'console.manage.dictionary.read']);
+        $this->assertNotContains('console.manage.dictionary.read', $this->getJson('/api/console/permissions')->assertOk()->json());
+        $this->getJson($this->base.'dictionary/read')->assertNotFound();
+        foreach (['create', 'edit'] as $action) {
+            $this->postJson($this->base.'dictionary/'.$action, [])->assertNotFound();
+        }
+
     }
 
     public function test_audit_failure_rolls_back_settings(): void

@@ -2,6 +2,7 @@
 
 namespace MultiAdminTests;
 
+use Chencongbao\LaravelVbenMultiAdmin\Services\Management\RoleLinks;
 use Illuminate\Support\Facades\DB;
 
 trait ChecksListQueries
@@ -24,10 +25,10 @@ trait ChecksListQueries
         foreach (range(1, 101) as $n) {
             $id = DB::table('preview_accounts')->insertGetId(['username' => "member$n", 'user_type' => 1, 'subject' => 'preview-console', 'label' => "Member$n"]);
             $role = DB::table('vma_roles')->insertGetId(['panel' => 'console', 'subject' => 'preview-console', 'code' => "role$n", 'label' => "Role$n", 'managed' => true]);
-            DB::table('vma_user_roles')->insert(['account' => $id, 'role_id' => $role]);
+            RoleLinks::attach(['account' => $id, 'role_id' => $role]);
 
             if ($n === 100) {
-                DB::table('vma_role_permissions')->insert(['role_id' => $role, 'permission' => 'console.denied']);
+                RoleLinks::grant(['role_id' => $role, 'permission' => 'console.denied']);
             }
             if (in_array($n, [1, 15, 19, 99], true)) {
                 foreach (['users', 'roles'] as $resource) {
@@ -62,14 +63,14 @@ trait ChecksListQueries
         $local = $role('console', 'preview-console', 'local');
         $other = $role('studio', 'preview-console', 'foreign-panel');
         $foreign = $role('console', 'preview-Console', 'foreign-subject');
-        DB::table('vma_user_roles')->insert(['account' => (string) $id, 'role_id' => $local]);
+        RoleLinks::attach(['account' => (string) $id, 'role_id' => $local]);
         $read = $this->getJson($this->base.'users/read?id='.$id)->assertOk()->assertJsonPath('items.0.roles', [$local])->json();
         $choices = array_column($read['choices'], 'value');
         $this->assertContains($local, $choices);
         foreach ([$other, $foreign] as $invalid) {
             $this->assertNotContains($invalid, $choices);
             $this->postJson($this->base.'users/assign', ['id' => $id, 'roles' => [$local, $invalid], 'version' => $read['version'], 'reason' => 'scope test'])->assertForbidden();
-            $this->assertSame([$local], DB::table('vma_user_roles')->where('account', (string) $id)->pluck('role_id')->all());
+            $this->assertSame([$local], DB::table('vma_role_users')->where('account', (string) $id)->pluck('role_id')->all());
         }
     }
 }

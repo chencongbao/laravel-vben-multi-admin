@@ -53,11 +53,10 @@ const gridColumns = computed<Column[]>(() => {
     const key = props.pageKey;
     if (!key || props.columns.some((c) => fieldOf(c) === 'id'))
         return props.columns;
-    const catalog = /^(menus|permissions)(\.|$)/.test(key);
-    const columns = catalog
-        ? props.columns.filter((c) => fieldOf(c) !== 'code')
-        : props.columns;
-    return [{ title: $t('business.recordId'), dataIndex: 'id' }, ...columns];
+    return [
+        { title: $t('business.recordId'), dataIndex: 'id' },
+        ...props.columns,
+    ];
 });
 const viewport = ref(window.innerHeight);
 const resize = () => (viewport.value = window.innerHeight);

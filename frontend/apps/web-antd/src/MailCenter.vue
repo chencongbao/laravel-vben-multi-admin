@@ -13,7 +13,18 @@ import {
     Tag,
 } from 'ant-design-vue';
 
-import { api, me, permissions, username } from './session';
+import { usePlatform } from './platform';
+import { me, permissions, username } from './session';
+const props = defineProps<{
+    label?: string;
+    smtp?: boolean;
+    target?: number;
+}>();
+
+const emit = defineEmits<{ changed: [] }>();
+
+const { api } = usePlatform();
+
 type Config = {
     enabled: boolean;
     from: string;
@@ -29,12 +40,6 @@ type Snapshot = {
     settings?: Config | null;
     version: string;
 };
-const props = defineProps<{
-    label?: string;
-    smtp?: boolean;
-    target?: number;
-}>();
-const emit = defineEmits<{ changed: [] }>();
 const other = computed(
     () =>
         props.target !== undefined &&

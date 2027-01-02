@@ -1,4 +1,7 @@
 {
+    "platform": "开发配置",
+    "configuration": "系统配置",
+    "chooseOrganization": "选择组织",
     "blacklist": "登录黑名单",
     "dashboard": "系统首页",
     "home": "个人首页",
@@ -6,7 +9,6 @@
     "access": "用户与权限",
     "system": "系统管理",
     "settings": "系统设置",
-    "dictionary": "数据字典",
     "users": "用户管理",
     "roles": "角色管理",
     "permissions": "权限管理",

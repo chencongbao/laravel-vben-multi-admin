@@ -38,20 +38,25 @@ final class ManagementAccess
         return Models\Management\Role::query()->forContext($this->ctx)->toBase();
     }
 
+    private function retiredGrants(): array
+    {
+        return array_map(fn (string $key) => $this->ctx->panel.'.manage.'.$key, ['dictionary.read', 'dictionary.create', 'dictionary.edit', 'login_logs.read', 'operation_logs.read']);
+    }
+
     public function roleKeys(int $id): array
     {
-        return DB::table('vma_role_permissions')->where('role_id', $id)->orderBy('permission')->pluck('permission')->all();
+        return DB::table('vma_role_permissions')->whereNotIn('permission', $this->retiredGrants())->where('role_id', $id)->orderBy('permission')->pluck('permission')->all();
     }
 
     public function assigned(int $id): array
     {
-        return $this->roleQuery()->join('vma_user_roles', 'role_id', '=', 'vma_roles.id')
+        return $this->roleQuery()->join('vma_role_users', 'role_id', '=', 'vma_roles.id')
             ->where('account', (string) $id)->orderBy('role_id')->pluck('role_id')->map(fn ($v) => (int) $v)->all();
     }
 
     public function manageable(object $role, array $keys, bool $owned): bool
     {
-        if (! $role->managed || $role->subject !== $this->ctx->subject || $role->panel !== $this->ctx->panel) {
+        if (($this->ctx->panel === 'admin' && $role->code === Models\Management\Role::SUPER_ADMIN) || ! $role->managed || $role->subject !== $this->ctx->subject || $role->panel !== $this->ctx->panel) {
             return false;
         }
         if ($owned) {
@@ -66,7 +71,7 @@ final class ManagementAccess
     {
         $ids = $rows->pluck('id');
         $owned = Models\Management\AccountRole::query()->where('account', $this->ctx->account)->whereIn('role_id', $ids)->pluck('role_id')->flip();
-        $permissions = DB::table('vma_role_permissions')->whereIn('role_id', $ids)->orderBy('permission')->get(['role_id', 'permission'])->groupBy('role_id')->map(fn ($group) => $group->pluck('permission')->all());
+        $permissions = DB::table('vma_role_permissions')->whereNotIn('permission', $this->retiredGrants())->whereIn('role_id', $ids)->orderBy('permission')->get(['role_id', 'permission'])->groupBy('role_id')->map(fn ($group) => $group->pluck('permission')->all());
 
         return [$owned, $permissions];
     }

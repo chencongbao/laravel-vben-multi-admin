@@ -14,7 +14,9 @@ import {
 } from 'ant-design-vue';
 
 import { bt, sourceName } from './blacklist';
-import { api, permissions } from './session';
+import { usePlatform } from './platform';
+import { permissions } from './session';
+const { api } = usePlatform();
 
 type Policy = {
     allowlist_exempt: boolean;

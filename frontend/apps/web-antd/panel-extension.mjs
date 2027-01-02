@@ -88,13 +88,14 @@ export function readExtension(root, id, languages, legacyRoot) {
     const used = new Set(['login', 'forgot-password', 'home']);
     const pages = routes.map((row) => {
         const { path, permission, view } = object(row);
+        const home = path === 'workspace' && !Object.hasOwn(row, 'permission');
         if (
-            Object.keys(row).length !== 3 ||
+            Object.keys(row).length !== (home ? 2 : 3) ||
             typeof path !== 'string' ||
             !/^[a-z0-9-]+(\/[a-z0-9-]+)*$/.test(path) ||
             used.has(path) ||
-            typeof permission !== 'string' ||
-            !/^[a-z][a-z0-9._-]{0,99}$/.test(permission) ||
+            (!home && (typeof permission !== 'string' ||
+                !/^[a-z][a-z0-9._-]{0,99}$/.test(permission))) ||
             typeof view !== 'string' ||
             !/^([A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.vue$/.test(view)
         )

@@ -2,6 +2,7 @@
 
 namespace Chencongbao\LaravelVbenMultiAdmin\Http;
 
+use Chencongbao\LaravelVbenMultiAdmin\Models\Management\Role;
 use Chencongbao\LaravelVbenMultiAdmin\Panel\Context;
 use Chencongbao\LaravelVbenMultiAdmin\Panel\PanelConfiguration;
 use Chencongbao\LaravelVbenMultiAdmin\Panel\Registry;
@@ -16,7 +17,13 @@ final readonly class PanelAccess
         public array $panel,
         public array $grants,
         public \Closure $canShow,
+        public array $roleCodes = [],
     ) {}
+
+    public function forPlatform(Context $context, array $panel): self
+    {
+        return new self($context, $panel, [], $this->canShow);
+    }
 
     public static function resolve(Registry $registry, VerifiedSession $session, Request $request, array $panel, string $endpoint, array $event, array &$details): self
     {
@@ -42,21 +49,25 @@ final readonly class PanelAccess
         $registered = array_map(fn ($key) => $id.'.'.$key, array_keys($panel['permissions']));
         if ($superAdmin) {
             $details['roles'] = [];
+            $roleCodes = [Role::SUPER_ADMIN];
             $granted = array_unique([...$registered, ...array_map(fn ($key) => $id.'.'.$key, $panel['delegable'] ?? [])]);
             $permissions = $registered;
         } else {
             $granted = DB::table('vma_roles as r')
-                ->join('vma_user_roles as u', 'u.role_id', '=', 'r.id')
-                ->join('vma_role_permissions as g', 'g.role_id', '=', 'r.id')
-                ->where(['r.panel' => $id, 'r.subject' => $subject, 'r.active' => true, 'u.account' => $event['account']])
-                ->get(['r.panel', 'r.subject', 'u.account', 'g.permission', 'r.id', 'r.menu_paths'])
+                ->join('vma_role_users as u', 'u.role_id', '=', 'r.id')
+                ->when($id === 'admin', fn ($q) => $q->where('r.code', '!=', Role::SUPER_ADMIN))
+                ->leftJoin('vma_role_permissions as g', 'g.role_id', '=', 'r.id')
+                ->leftJoin('vma_permissions as p', fn ($join) => $join->on('p.id', '=', 'g.permission_id')->on('p.panel_id', '=', 'r.panel')->on('g.panel_id', '=', 'r.panel')->on('p.qualified', '=', 'g.permission'))
+                ->where(['u.panel_id' => $id, 'r.panel' => $id, 'r.subject' => $subject, 'r.active' => true, 'u.account' => $event['account']])
+                ->get(['r.panel', 'r.subject', 'u.account', 'p.qualified as permission', 'r.code', 'r.id', 'r.menu_paths'])
                 ->filter(fn ($grant) => $grant->panel === $id && $grant->subject === $subject && $grant->account === $event['account'])
                 ->values();
             $restricted = $granted->whereNotNull('menu_paths')->pluck('id')->unique();
-            $roleMenus = $restricted->isEmpty() ? collect() : DB::table('vma_role_menus')->where('panel_id', $id)->whereIn('role_id', $restricted)->get()->groupBy('role_id');
+            $roleMenus = $restricted->isEmpty() ? collect() : DB::table('vma_role_menus as rm')->join('vma_menus as m', 'm.id', '=', 'rm.menu_id')->where('rm.panel_id', $id)->where('m.panel_id', $id)->whereIn('role_id', $restricted)->get(['rm.role_id', 'm.uri as menu'])->groupBy('role_id');
+            $roleCodes = $granted->pluck('code')->unique()->values()->all();
             $menuGrants = $granted->groupBy('permission');
             $details['roles'] = $granted->pluck('id')->unique()->values()->all();
-            $granted = $granted->pluck('permission')->unique()->sort()->values()->all();
+            $granted = $granted->pluck('permission')->filter()->unique()->sort()->values()->all();
             $permissions = array_values(array_intersect($registered, $granted));
         }
         $canShow = static function (string $permission, string $path) use ($superAdmin, $id, $permissions, &$menuGrants, &$roleMenus): bool {
@@ -71,6 +82,6 @@ final readonly class PanelAccess
         };
         $context = new Context($id, $event['account'], $subject, $permissions);
 
-        return new self($context, $panel, $granted, $canShow);
+        return new self($context, $panel, $granted, $canShow, $roleCodes);
     }
 }

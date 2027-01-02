@@ -30,10 +30,10 @@ final class PanelStore
 
     public static function menus(array $panel): array
     {
-        $menus = $panel['menus'];
+        $menus = array_values(array_filter($panel['menus'], static fn (array $menu) => $menu['path'] !== 'workspace'));
         if ($panel['id'] === 'admin' && ($panel['management'] ?? false)) {
-            foreach (['users', 'roles', 'permissions', 'menus', 'devices', 'settings', 'dictionary'] as $id) {
-                $group = in_array($id, ['settings', 'dictionary'], true) ? 'system' : 'access';
+            foreach (['users', 'roles', 'permissions', 'menus', 'devices', 'settings'] as $id) {
+                $group = $id === 'settings' ? 'system' : 'access';
                 $menus[] = ['path' => "_/$group/$id", 'title' => "menu.$id", 'permission' => "manage.$id.read", 'parent' => $group];
             }
         }
@@ -65,13 +65,14 @@ final class PanelStore
                 throw new LogicException('Panel identity cannot be reassigned');
             }
             DB::table('vma_panels')->updateOrInsert($panel, ['name' => $p['name'], 'user_type' => $p['user_type']]);
+            self::retireWorkspace($p);
             foreach ($p['permissions'] as $code => $label) {
                 self::definition('permissions', $panel + ['code' => $code], $label, self::group($code), 0);
             }
             foreach (self::menus($p) as $index => $menu) {
                 $code = $menu['path'];
                 self::definition('menus', $panel + ['code' => $code], $menu['title'], $menu['parent'] ?? 'workspace', $index);
-                DB::table('vma_permission_menus')->updateOrInsert($panel + ['menu' => $code], ['permission' => $menu['permission']]);
+                DB::table('vma_permission_menus')->updateOrInsert($panel + ['menu' => $code], self::binding($id, $code, $menu['permission']));
             }
             $codes = array_column(self::menus($p), 'path');
             DB::table('vma_roles')->where('panel', $id)->whereNotNull('menu_paths')->orderBy('id')->chunkById(100, function ($rows) use ($id, $codes) {
@@ -82,6 +83,26 @@ final class PanelStore
                 }
             });
         }
+    }
+
+    // Only remove the former built-in binding. Never retire an explicit business grant.
+    private static function retireWorkspace(array $panel): void
+    {
+        $id = $panel['id'];
+        $key = ['panel_id' => $id, 'menu' => 'workspace'];
+        $binding = DB::table('vma_permission_menus')->where($key)->where('permission', 'workspace.read');
+        if (! $binding->exists()) {
+            return;
+        }
+
+        DB::table('vma_role_menus')->where($key)->delete();
+        $binding->delete();
+        DB::table('vma_menus')->where(['panel_id' => $id, 'code' => 'workspace'])->delete();
+        if (isset($panel['permissions']['workspace.read']) || DB::table('vma_permission_menus')->where(['panel_id' => $id, 'permission' => 'workspace.read'])->exists()) {
+            return;
+        }
+        DB::table('vma_role_permissions')->whereIn('role_id', DB::table('vma_roles')->select('id')->where('panel', $id))->where('permission', $id.'.workspace.read')->delete();
+        DB::table('vma_permissions')->where(['panel_id' => $id, 'code' => 'workspace.read'])->delete();
     }
 
     private static function definition(string $kind, array $key, string $label, string $group, int $order): void
@@ -97,7 +118,23 @@ final class PanelStore
         $key = ['panel_id' => $panel, 'role_id' => $role];
         DB::table('vma_role_menus')->where($key)->delete();
         foreach ($paths as $path) {
-            DB::table('vma_role_menus')->insert($key + ['menu' => $path]);
+            DB::table('vma_role_menus')->insert($key + self::binding($panel, $path));
         }
+    }
+
+    public static function binding(string $panel, string $menu, ?string $permission = null): array
+    {
+        $values = ['menu' => $menu];
+        if ($permission !== null) {
+            $values['permission'] = $permission;
+        }
+        if (! DB::connection()->getSchemaBuilder()->hasColumn('vma_menus', 'id')) {
+            return $values;
+        }
+        foreach ($values as $kind => $code) {
+            $values[$kind.'_id'] = DB::table('vma_'.$kind.'s')->where(['panel_id' => $panel, 'code' => $code])->value('id');
+        }
+
+        return $values;
     }
 }

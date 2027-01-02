@@ -1,7 +1,6 @@
 <?php
 
 use Chencongbao\LaravelVbenMultiAdmin\Http\Controllers\Management\DeviceController;
-use Chencongbao\LaravelVbenMultiAdmin\Http\Controllers\Management\DictionaryController;
 use Chencongbao\LaravelVbenMultiAdmin\Http\Controllers\Management\MenuController;
 use Chencongbao\LaravelVbenMultiAdmin\Http\Controllers\Management\PermissionController;
 use Chencongbao\LaravelVbenMultiAdmin\Http\Controllers\Management\RoleController;
@@ -20,7 +19,6 @@ return static function (array $panel): array {
         }
         $controllers = [
             'settings' => SettingController::class,
-            'dictionary' => DictionaryController::class,
             'users' => UserController::class,
             'roles' => RoleController::class,
             'permissions' => PermissionController::class,

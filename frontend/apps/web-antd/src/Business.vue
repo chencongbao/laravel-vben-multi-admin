@@ -12,11 +12,11 @@ import MailCenter from './MailCenter.vue';
 import Management from './Management.vue';
 import Operations from './Operations.vue';
 import { panel } from './panel';
+import { type PlatformTarget, providePlatform } from './platform';
 import Security from './Security.vue';
 import SecuritySettings from './SecuritySettings.vue';
 import {
     allowedSecurity,
-    api,
     me,
     modulesAllowed,
     permissions,
@@ -24,13 +24,19 @@ import {
     signedOut,
     username,
 } from './session';
+const props = defineProps<{ scope?: string; target?: PlatformTarget }>();
+const api = providePlatform(props.target, props.scope);
+const captcha = props.target?.captcha ?? panel.login_captcha;
 const protection = computed(
     () =>
         panel.id === 'admin' &&
         permissions.value.some(
             (key) =>
                 key.startsWith('admin.manage.protection.') &&
-                key.endsWith('.read'),
+                key.endsWith('.read') &&
+                (!props.target ||
+                    key ===
+                        'admin.manage.protection.' + props.target.id + '.read'),
         ),
 );
 const accessTab = (key: string) =>
@@ -55,7 +61,8 @@ const tab = computed(
     () => allowedSecurity.value.find((m) => m.id === route.meta.module)?.id,
 );
 function saved(value: string) {
-    if (me.value) me.value.welcome = value;
+    if (me.value && (!props.target || props.target.id === panel.id))
+        me.value.welcome = value;
 }
 </script>
 <template>
@@ -68,7 +75,7 @@ function saved(value: string) {
                 v-for="t in [
                     { key: 'general', name: tr('business.generalSettings') },
                     { key: 'brand', name: tr('business.brandSettings') },
-                    ...(panel.login_captcha || protection
+                    ...(captcha || protection
                         ? [
                               {
                                   key: 'security',
@@ -100,7 +107,7 @@ function saved(value: string) {
         >
             <SecuritySettings
                 v-if="
-                    panel.login_captcha &&
+                    captcha &&
                     permissions.includes(`${me.panel}.manage.security.read`)
                 "
             />
@@ -140,7 +147,7 @@ function saved(value: string) {
             @signed-out="signedOut"
         />
         <Operations
-            v-else-if="section === 'settings' || section === 'dictionary'"
+            v-else-if="section === 'settings'"
             :key="section"
             :resource="section"
             :panel="me.panel"
@@ -149,6 +156,7 @@ function saved(value: string) {
             @saved="saved"
         />
         <Management
+            :target-panel="target?.id"
             v-else-if="section"
             :key="section"
             :resource="section"

@@ -21,9 +21,12 @@ export function useCatalog(
     function displayLabel(resource: string, label: string) {
         if (resource === 'menus' || resource === 'permissions')
             return translated(label) ?? ($te(label) ? $t(label) : label);
-        if (resource === 'users' && label === '超级管理员')
+        if (['roles', 'users'].includes(resource) && label === '超级管理员')
             return $t('business.superAdministrator');
-        if (resource === 'users' && label === '管理账号')
+        if (
+            ['roles', 'users'].includes(resource) &&
+            ['管理员', '管理账号'].includes(label)
+        )
             return $t('business.admin');
         if (resource === 'roles' && label === '系统管理员')
             return $t('business.systemAdmin');
@@ -49,6 +52,7 @@ export function useCatalog(
         return items.filter((row) =>
             [
                 row.id,
+                row.record_id,
                 row.label,
                 displayLabel(props.resource, row.label),
                 row.permission,

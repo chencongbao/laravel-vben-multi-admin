@@ -42,6 +42,7 @@ const props = defineProps<{
     grants: string[];
     panel: string;
     resource: Resource;
+    targetPanel?: string;
 }>();
 const emit = defineEmits<{ changed: [] }>();
 const { source: statsSource, publish: publishStats } = useStatistics();
@@ -123,7 +124,7 @@ const whiteIp = ref('');
 const appliedId = ref('');
 const reordered = ref<string[]>();
 const selected = ref<string[]>([]);
-const target = ref(props.panel);
+const target = ref(props.targetPanel ?? props.panel);
 const {
     catalog,
     translated,
@@ -354,7 +355,7 @@ watch(
     () => {
         close();
         page.value = 1;
-        target.value = props.panel;
+        target.value = props.targetPanel ?? props.panel;
         recordId.value =
             appliedId.value =
             query.value =
@@ -388,7 +389,7 @@ function rowActions(row: Item): TableAction[] {
     else if (row.editable) {
         if (can('edit')) add('edit', 'edit');
         if (props.resource === 'users') {
-            if (can('assign') && row.active && list.value?.choices)
+            if (can('assign') && row.active && list.value?.choices?.length)
                 add('assign', 'assignRoles', 'actionAssign');
             if (
                 String(row.id) !== me.value?.account &&
@@ -411,7 +412,11 @@ function rowActions(row: Item): TableAction[] {
                 add('menus', 'assignMenus', 'actionMenus');
         }
     }
-    if (props.resource === 'roles' && list.value?.logChoices)
+    if (
+        props.resource === 'roles' &&
+        !row.super_admin &&
+        list.value?.logChoices
+    )
         add('logs', 'logAccess');
     return result;
 }
@@ -435,7 +440,7 @@ function open(verb: Verb, row?: Item) {
     else
         selection.value = (row?.permissions ?? [])
             .filter((k) => k.startsWith('admin.audit.') === (verb === 'logs'))
-            .map((k) => k.slice(props.panel.length + 1));
+            .map((k) => k.slice(target.value.length + 1));
 }
 async function save() {
     if (!op.value || !list.value || saving.value) return;
@@ -512,7 +517,8 @@ async function save() {
     }
 }
 const listKey = computed(() =>
-    catalog.value && target.value !== props.panel
+    (catalog.value || props.resource === 'roles') &&
+    target.value !== props.panel
         ? props.resource + '.' + target.value
         : props.resource,
 );
@@ -552,7 +558,12 @@ const listKey = computed(() =>
                 @run="runBatch"
             />
             <div
-                v-if="catalog && list?.panels && list.panels.length > 1"
+                v-if="
+                    !targetPanel &&
+                    catalog &&
+                    list?.panels &&
+                    list.panels.length > 1
+                "
                 class="target"
             >
                 <span>{{ $t('business.targetPanel') }}</span>
@@ -669,7 +680,10 @@ const listKey = computed(() =>
             :loading="loading || saving"
         >
             <template #bodyCell="{ column, record: r }">
-                <template v-if="column.key === 'label'">
+                <template v-if="column.key === 'id' && catalog">
+                    {{ r.record_id ?? '—' }}
+                </template>
+                <template v-else-if="column.key === 'label'">
                     <strong>{{ displayLabel(resource, r.label) }}</strong>
                 </template>
                 <template v-else-if="column.key === 'code'">
@@ -698,7 +712,13 @@ const listKey = computed(() =>
                     </Tag>
                 </template>
                 <template v-else-if="column.key === 'info'">
-                    <template v-if="resource === 'menus'">
+                    <Tag
+                        v-if="resource === 'roles' && r.super_admin"
+                        color="gold"
+                    >
+                        {{ $t('business.fullAccess') }}
+                    </Tag>
+                    <template v-else-if="resource === 'menus'">
                         {{ r.position }} · {{ r.permission }}
                     </template>
                     <template v-else-if="resource === 'permissions'">

@@ -16,7 +16,10 @@ import {
 import LoginChallenge from './LoginChallenge.vue';
 import { loginName } from './loginLocale';
 import { panel } from './panel';
-import { api, permissions, username } from './session';
+import { usePlatform } from './platform';
+import { permissions, username } from './session';
+const { api } = usePlatform();
+
 type Policy = {
     available: string[];
     enabled: boolean;

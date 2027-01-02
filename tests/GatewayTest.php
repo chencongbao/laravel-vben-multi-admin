@@ -15,6 +15,7 @@ use Chencongbao\LaravelVbenMultiAdmin\Panel\Registry;
 use Chencongbao\LaravelVbenMultiAdmin\Policies\BusinessPolicy;
 use Chencongbao\LaravelVbenMultiAdmin\Services\Business\DataScope;
 use Chencongbao\LaravelVbenMultiAdmin\Services\Logs\Audit;
+use Chencongbao\LaravelVbenMultiAdmin\Services\Management\RoleLinks;
 use Chencongbao\LaravelVbenMultiAdmin\Services\Security\SecurityProfile;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -258,8 +259,8 @@ final class GatewayTest extends TestCase
         $this->getJson($url)->assertForbidden();
         $account = Account::whereName('console')->firstOrFail()->id;
         $role = DB::table('vma_roles')->insertGetId(['code' => 'reader', 'panel' => 'console', 'subject' => '10']);
-        DB::table('vma_user_roles')->insert(['role_id' => $role, 'account' => $account]);
-        DB::table('vma_role_permissions')->insert(['role_id' => $role, 'permission' => 'console.workspace.read']);
+        RoleLinks::attach(['role_id' => $role, 'account' => $account]);
+        RoleLinks::grant(['role_id' => $role, 'permission' => 'console.workspace.read']);
         Schema::create('notes', function ($table) {
             $table->id();
             $table->string('panel_id');
@@ -454,8 +455,8 @@ final class GatewayTest extends TestCase
         $this->withToken($this->login());
         $account = Account::whereName('console')->first()->id;
         $role = DB::table('vma_roles')->insertGetId(['code' => 'staff', 'panel' => 'console', 'subject' => '11']);
-        DB::table('vma_user_roles')->insert(['role_id' => $role, 'account' => $account]);
-        DB::table('vma_role_permissions')->insert(['role_id' => $role, 'permission' => 'console.workspace.read']);
+        RoleLinks::attach(['role_id' => $role, 'account' => $account]);
+        RoleLinks::grant(['role_id' => $role, 'permission' => 'console.workspace.read']);
         $url = '/api/console/actions/read';
         $this->postJson($url, ['record' => 10])->assertForbidden();
         DB::table('vma_roles')->update(['subject' => '10']);
@@ -522,8 +523,8 @@ final class GatewayTest extends TestCase
     {
         $this->withToken($this->login());
         $role = DB::table('vma_roles')->insertGetId(['code' => 'staff', 'panel' => 'console', 'subject' => '10']);
-        DB::table('vma_user_roles')->insert(['role_id' => $role, 'account' => Account::whereName('console')->first()->id]);
-        DB::table('vma_role_permissions')->insert(['role_id' => $role, 'permission' => 'console.workspace.read']);
+        RoleLinks::attach(['role_id' => $role, 'account' => Account::whereName('console')->first()->id]);
+        RoleLinks::grant(['role_id' => $role, 'permission' => 'console.workspace.read']);
         $this->app->bind(Sample::class, fn () => new class implements Action
         {
             public function rules(): array
@@ -560,9 +561,10 @@ final class GatewayTest extends TestCase
         $this->artisan('multi-admin:make MerchantAgent --user-type=3 --path=/partner --label=代理')->assertSuccessful();
         $this->artisan('multi-admin:sync-catalog')->assertSuccessful();
         $this->assertDatabaseCount('vma_panels', 2);
-        $this->assertDatabaseHas('vma_permission_menus', ['panel_id' => 'merchant-agent', 'menu' => 'workspace', 'permission' => 'workspace.read']);
+        $this->assertDatabaseMissing('vma_permission_menus', ['menu' => 'workspace']);
+        $this->assertDatabaseMissing('vma_menus', ['code' => 'workspace']);
         $this->assertDatabaseHas('vma_permissions', ['panel_id' => 'admin', 'code' => 'audit.merchant-agent.login']);
-        $this->assertDatabaseCount('vma_user_roles', 0);
+        $this->assertDatabaseCount('vma_role_users', 0);
         $panel = (new Registry($root))->get('merchant-agent');
         $admin = (new Registry($root))->get('admin');
         $this->assertSame(['admin', 'merchant-agent'], array_keys($admin['log_sources']));
@@ -601,7 +603,7 @@ final class GatewayTest extends TestCase
         $this->artisan('multi-admin:make-module ../Escape --panel=studio')->assertFailed();
         $this->assertDatabaseHas('vma_permissions', ['panel_id' => 'studio', 'code' => 'business.orders.read']);
         $this->assertDatabaseMissing('vma_permissions', ['panel_id' => 'console', 'code' => 'business.orders.read']);
-        $this->assertDatabaseCount('vma_user_roles', 0);
+        $this->assertDatabaseCount('vma_role_users', 0);
         $this->assertSame([], (new Registry($this->root))->get('studio')['business']);
         foreach (glob($module.'/*.php') as $file) {
             if (basename($file) !== 'multi-admin.php') {

@@ -115,7 +115,7 @@ final class Install extends Scaffold
                     throw new RuntimeException('Existing users require a reviewed mapping. No identities were imported.');
                 }
             }
-            if (! $ready && Schema::hasTable('vma_user_roles') && DB::table('vma_user_roles')->exists()) {
+            if (! $ready && Schema::hasTable('vma_role_users') && DB::table('vma_role_users')->exists()) {
                 throw new RuntimeException('Unmapped role assignments found. Review existing identities first.');
             }
             if ($check) {
@@ -152,9 +152,7 @@ final class Install extends Scaffold
                     fclose($out);
                 }
             }
-            if (! $ready) {
-                AdminSeeder::seed($subject, $secrets);
-            }
+            AdminSeeder::seed($subject, $secrets);
             unset($secrets);
             if (! AdminSeeder::initialized($subject)) {
                 throw new RuntimeException('Admin identity check failed.');

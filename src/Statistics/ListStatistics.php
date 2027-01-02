@@ -47,9 +47,9 @@ final class ListStatistics
             $sql['enabled'] = "SUM(CASE WHEN $state = 1 THEN 1 ELSE 0 END)";
             if ($kind === 'roles') {
                 $sql['managed'] = 'SUM(CASE WHEN managed = 1 THEN 1 ELSE 0 END)';
-                $sql['assigned'] = 'SUM(CASE WHEN EXISTS (SELECT 1 FROM vma_user_roles ur WHERE ur.role_id = vma_roles.id) THEN 1 ELSE 0 END)';
+                $sql['assigned'] = 'SUM(CASE WHEN EXISTS (SELECT 1 FROM vma_role_users ur WHERE ur.role_id = vma_roles.id) THEN 1 ELSE 0 END)';
                 if ($detail) {
-                    $groups['members'] = (clone $query)->selectRaw('code as label, (SELECT COUNT(*) FROM vma_user_roles ur WHERE ur.role_id = vma_roles.id) as amount')
+                    $groups['members'] = (clone $query)->selectRaw('code as label, (SELECT COUNT(*) FROM vma_role_users ur WHERE ur.role_id = vma_roles.id) as amount')
                         ->orderByDesc('amount')->orderBy('label')->limit(8)->get();
                 }
             } elseif ($formal) {

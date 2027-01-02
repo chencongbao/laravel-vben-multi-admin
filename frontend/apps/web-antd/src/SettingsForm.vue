@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { useVbenForm, VbenButton, z } from '@vben/common-ui';
 import { $t as tr } from '@vben/locales';
-const props = defineProps<{ busy: boolean; size: number; welcome: string }>();
+const props = defineProps<{ busy: boolean; welcome: string }>();
 const emit = defineEmits<{
-    save: [welcome: string, size: number, reason: string];
+    save: [welcome: string, reason: string];
 }>();
 import { computed, watch } from 'vue';
 const schema = computed(() => {
@@ -23,19 +23,6 @@ const schema = computed(() => {
             label: tr('business.dashboardWelcomeMessage'),
             defaultValue: props.welcome,
             rules: text,
-        },
-        {
-            fieldName: 'size',
-            component: 'VbenSelect',
-            label: tr('business.dictionaryPageSize'),
-            defaultValue: String(props.size),
-            componentProps: {
-                options: ['10', '20', '50'].map((value) => ({
-                    label: value + tr('business.records'),
-                    value,
-                })),
-            },
-            rules: z.enum(['10', '20', '50']),
         },
         {
             fieldName: 'reason',
@@ -62,12 +49,7 @@ async function submit() {
     const result = await form.validate();
     if (!result.valid) return;
     const values = await form.getValues();
-    emit(
-        'save',
-        values.welcome.trim(),
-        Number(values.size),
-        values.reason.trim(),
-    );
+    emit('save', values.welcome.trim(), values.reason.trim());
 }
 </script>
 <template>

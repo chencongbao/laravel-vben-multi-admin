@@ -17,7 +17,10 @@ import {
     localizedBrand,
     panel,
 } from './panel';
-import { api, permissions, username } from './session';
+import { usePlatform } from './platform';
+import { permissions, username } from './session';
+const { api, target } = usePlatform();
+
 const appName = ref('');
 const editable = computed(() =>
     permissions.value.includes(panel.id + '.manage.brand.edit'),
@@ -180,7 +183,7 @@ async function save() {
             ...(factor.value ? { otp: otp.value } : {}),
         });
         draft.value = structuredClone(data);
-        await refreshBrand(data);
+        if (!target || target.id === panel.id) await refreshBrand(data);
         success.value = tr('business.brandUpdated');
         reason.value = '';
     } catch (error_) {
@@ -200,7 +203,7 @@ async function save() {
                 </h2>
                 <p class="text-muted-foreground mt-1">
                     {{ tr('business.application') }} {{ appName }} /
-                    {{ loginName }} ({{ panel.id }})
+                    {{ loginName }} ({{ target?.id ?? panel.id }})
                     {{ tr('business.brandingIsPublicBeforeSignIn') }}
                 </p>
             </div>

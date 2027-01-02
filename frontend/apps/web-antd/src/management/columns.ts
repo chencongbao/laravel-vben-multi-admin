@@ -2,6 +2,9 @@ import type { Resource } from './types';
 
 import { $t } from '@vben/locales';
 export const managementColumns = (resource: Resource, nameLabel: string) => [
+    ...(['menus', 'permissions'].includes(resource)
+        ? [{ title: $t('business.recordId'), key: 'id' }]
+        : []),
     {
         title: nameLabel,
         key: 'label',

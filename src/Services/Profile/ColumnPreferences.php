@@ -15,7 +15,6 @@ final class ColumnPreferences
         'roles' => ['label', 'code', 'state', 'info'],
         'permissions' => ['label', 'code', 'state', 'info'],
         'menus' => ['label', 'code', 'state', 'info'],
-        'dictionary' => ['category', 'code', 'label', 'position', 'active'],
         'devices' => ['client', 'account', 'network', 'started', 'seen'],
     ];
 
@@ -36,7 +35,7 @@ final class ColumnPreferences
             return $fields;
         }
         [$resource,$target] = array_pad(explode('.', $page, 2), 2, null);
-        if ($target !== null && (! in_array($resource, ['menus', 'permissions'], true) || $ctx->panel !== 'admin'
+        if ($target !== null && (! in_array($resource, ['menus', 'permissions', 'roles'], true) || $ctx->panel !== 'admin'
             || ! isset($panel['log_sources'][$target]) || ($target !== $ctx->panel && ! $superAdmin))) {
             throw new Denied('missing_permission');
         }
@@ -57,6 +56,9 @@ final class ColumnPreferences
         if ($summary || str_starts_with($page, 'stats:')) {
             $base = substr($page, $summary ? 8 : 6);
             self::fields($ctx, $panel, $base, $superAdmin);
+            if (str_starts_with($base, 'roles.')) {
+                $base = 'roles';
+            }
             if (! preg_match('/^(users|roles|audit\.[a-z][a-z0-9-]*\.(login|operation))$/D', $base, $parts)) {
                 throw new Denied('invalid_fields', 422);
             }

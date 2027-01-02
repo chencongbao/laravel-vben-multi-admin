@@ -105,7 +105,7 @@ final class Operation
         }
         $sourceTable = $data['model_activity']['table'] ?? self::table($row['endpoint']);
         $table = match ($sourceTable) {
-            'vma_user_roles','vma_factors','vma_mailboxes','vma_recovery' => 'users',
+            'vma_role_users','vma_factors','vma_mailboxes','vma_recovery' => 'users',
             'preview_accounts' => 'users', default => $sourceTable,
         };
 

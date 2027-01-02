@@ -11,6 +11,7 @@ use Chencongbao\LaravelVbenMultiAdmin\Panel\Context;
 use Chencongbao\LaravelVbenMultiAdmin\Panel\Registry;
 use Chencongbao\LaravelVbenMultiAdmin\Services\Logs\LogsActivity;
 use Chencongbao\LaravelVbenMultiAdmin\Services\Management\Catalog;
+use Chencongbao\LaravelVbenMultiAdmin\Services\Management\RoleLinks;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Auth\User;
@@ -120,13 +121,17 @@ final class Directory implements AccountDirectory, BoundEmailDirectory, LogDirec
         if ($rootHash !== null) {
             DB::table('preview_accounts')->insert(['id' => 1, 'username' => 'cmsadmin', 'label' => '超级管理员', 'user_type' => 1, 'subject' => 'preview-admin', 'protected' => true, 'password' => $rootHash]);
         }
+        if ($rootHash !== null) {
+            $rootRole = DB::table('vma_roles')->insertGetId(['panel' => 'admin', 'subject' => 'preview-admin', 'code' => 'super_admin', 'label' => '超级管理员']);
+            RoleLinks::attach(['account' => '1', 'role_id' => $rootRole]);
+        }
         foreach ($accounts as $panel => $type) {
             $subject = 'preview-'.$panel;
             $id = DB::table('preview_accounts')->insertGetId(['username' => $panel, 'user_type' => $type, 'subject' => $subject, 'label' => '管理账号', 'protected' => true]);
             $role = DB::table('vma_roles')->insertGetId(['panel' => $panel, 'subject' => $subject, 'code' => 'preview', 'label' => '系统管理员']);
-            DB::table('vma_user_roles')->insert(['account' => $id, 'role_id' => $role]);
+            RoleLinks::attach(['account' => $id, 'role_id' => $role]);
             foreach (array_intersect(['workspace.read', 'reports.read', ...array_keys(Catalog::definitions())], array_keys(app(Registry::class)->get($panel)['permissions'])) as $key) {
-                DB::table('vma_role_permissions')->insert(['role_id' => $role, 'permission' => $panel.'.'.$key]);
+                RoleLinks::grant(['role_id' => $role, 'permission' => $panel.'.'.$key]);
             }
         }
     }

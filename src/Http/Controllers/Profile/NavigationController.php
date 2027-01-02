@@ -31,7 +31,7 @@ final class NavigationController extends PanelController
     {
         $panel = $call->access->panel;
         $canShow = $call->access->canShow;
-        $menus = [];
+        $menus = $call->session->factor->limited() ? [] : [['title' => 'menu.dashboard', 'path' => $panel['path'].'/workspace']];
         foreach ($panel['menus'] as $menu) {
             if ($canShow($menu['permission'], $menu['path'])) {
                 $menus[] = ['title' => $menu['title'], 'path' => $panel['path'].'/'.$menu['path']];

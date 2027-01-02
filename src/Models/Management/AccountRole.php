@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 
 final class AccountRole extends Model
 {
-    protected $table = 'vma_user_roles';
+    protected $table = 'vma_role_users';
 
     public $timestamps = false;
 

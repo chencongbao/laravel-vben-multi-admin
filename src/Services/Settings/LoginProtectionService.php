@@ -30,6 +30,12 @@ final class LoginProtectionService
         }
         $input = SettingsRequest::check($request, $endpoint);
         $readable = array_filter(array_keys($panel['log_sources']), static fn ($id) => in_array("admin.manage.protection.$id.read", $ctx->permissions, true));
+        if ($request->hasHeader('X-VMA-Target')) {
+            $readable = array_intersect($readable, [$request->header('X-VMA-Target')]);
+        }
+        if (! ($details['super_admin'] ?? false)) {
+            $readable = array_intersect($readable, [$ctx->panel]);
+        }
         if (! $readable) {
             throw new Denied('missing_permission');
         }

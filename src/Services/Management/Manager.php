@@ -21,8 +21,6 @@ final class Manager
         'users/batch' => Requests\BatchStatus::class,
         'roles/batch' => Requests\BatchStatus::class,
         'settings/edit' => Requests\UpdateSettings::class,
-        'dictionary/create' => Requests\CreateEntry::class,
-        'dictionary/edit' => Requests\EditEntry::class,
         'roles/logs' => Requests\GrantPermissions::class, 'roles/menus' => Requests\RoleMenus::class,
         'users/create' => Requests\CreateUser::class, 'users/edit' => Requests\EditUser::class,
         'users/assign' => Requests\AssignRoles::class, 'roles/create' => Requests\CreateRole::class,
@@ -74,7 +72,7 @@ final class Manager
         if (! RateLimiter::attempt('vma:'.$this->scope.':'.$this->ctx->account, 120, fn () => true, 60)) {
             throw new Denied('rate_limited', 429);
         }
-        $ops = in_array($resource, ['settings', 'dictionary'], true) ? new Operations($this->ctx) : null;
+        $ops = $resource === 'settings' ? new Operations($this->ctx) : null;
         if ($ops) {
             $this->version = hash('sha256', $resource.':'.$this->version);
         }
@@ -89,7 +87,7 @@ final class Manager
             $targets = $this->superAdmin ? $registry : [$this->ctx->panel => $this->panel];
             $input = $request->isMethod('post') ? $request->json()->all() : $request->query->all();
             $key = array_key_exists('target_panel', $input) ? $input['target_panel'] : $this->ctx->panel;
-            if (! is_string($key) || ! isset($targets[$key])) {
+            if (! is_string($key) || ! isset($targets[$key]) || ! ($targets[$key]['modules']['management'] ?? true)) {
                 throw new Denied('invalid_target');
             }
             $this->meta['target_panel'] = $key;
@@ -103,7 +101,7 @@ final class Manager
         $data = (new $form)->checked($request, $catalog);
         if ($verb === 'read') {
             if ($ops) {
-                $result = $ops->browse($resource, $data);
+                $result = $ops->browse($data);
                 $this->meta['count'] = count($result['items']);
                 $this->meta['page'] = $data['page'] ?? 1;
                 $this->meta['filtered'] = ($data['q'] ?? '') !== '';
@@ -135,6 +133,9 @@ final class Manager
             $result['can_export'] = $this->superAdmin;
             $result['page_size'] = (int) ($data['page_size'] ?? 20);
             $result['page'] = (int) ($data['page'] ?? 1);
+            if ($resource === 'roles' && $this->superAdmin) {
+                $result['labels'] = PanelLabels::messages($this->panel, []);
+            }
             if ($catalog) {
                 $result['panels'] = array_values(array_map(fn ($panel) => ['value' => $panel['id'], 'label' => $panel['name']], $targets));
                 $result['target_panel'] = $key;
@@ -159,7 +160,7 @@ final class Manager
         if ($verb === 'batch') {
             (new BatchStatus($access))->batchStatus($resource, $data);
         } elseif ($ops) {
-            $ops->write($operation, $data, $this->meta);
+            $ops->write($data, $this->meta);
         } else {
             match ($resource) {
                 'users' => (new UserActions($access))->users($verb, $data),

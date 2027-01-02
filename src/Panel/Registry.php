@@ -69,6 +69,9 @@ final class Registry
             foreach (['menus' => $menus, 'routes' => $routes] as $kind => $entries) {
                 foreach ($entries as $entry) {
                     $path = $entry['path'] ?? '';
+                    if ($kind === 'menus' && $path === 'workspace' && ($entry['permission'] ?? null) !== 'workspace.read') {
+                        throw new LogicException("Reserved workspace menu: $file");
+                    }
                     if (strlen($path) > 150 || ! isset($permissions[$entry['permission'] ?? '']) ||
                         ! preg_match('~^[a-z0-9-]+(/[a-z0-9-]+)*$~D', $path) || isset($seen[$kind][$path])) {
                         throw new LogicException("Invalid $kind: $file");

@@ -19,7 +19,7 @@ final class PanelStarter
         }
 
         $files = [
-            'router.json' => "[\n    { \"path\": \"workspace\", \"permission\": \"workspace.read\", \"view\": \"Dashboard.vue\" }\n]\n",
+            'router.json' => "[\n    { \"path\": \"workspace\", \"view\": \"Dashboard.vue\" }\n]\n",
             'theme.json' => "{}\n",
             'Layout.vue' => $this->component('PanelLayout', 'layout'),
             'views/Dashboard.vue' => $this->component('Dashboard', 'workspace'),

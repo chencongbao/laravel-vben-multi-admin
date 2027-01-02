@@ -40,6 +40,12 @@ final class PanelLabels
             foreach ($sources as $source) {
                 $id = $source['id'];
                 $entry = $project[$id] ?? [];
+                if (isset($source['app_name']) && $source['app_name'] !== ($panel['app_name'] ?? null)) {
+                    foreach (array_reverse($locales->chain($client, $panel)) as $locale) {
+                        $translated = self::translations($locale['laravel'], $source['app_name']);
+                        $entry = array_replace_recursive($entry, $translated[$id] ?? []);
+                    }
+                }
                 $fallback = $id === 'admin' ? Messages::get('adminName', [], $client) : ($source['name'] ?? Str::headline($id));
                 $name = is_string($entry['name'] ?? null) && trim($entry['name']) !== '' ? $entry['name'] : $fallback;
                 $prefix = 'audit_'.str_replace('-', '_', $id);

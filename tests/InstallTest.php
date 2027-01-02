@@ -117,6 +117,12 @@ final class InstallTest extends TestCase
         $this->assertSame(':memory:', DB::connection()->getDatabaseName());
         $this->artisan('multi-admin:install', ['--check' => true])->assertSuccessful();
         $this->assertFalse(Schema::hasTable('users'));
+        $legacyWrites = [];
+        DB::listen(function ($query) use (&$legacyWrites) {
+            if (preg_match('/(create|rename|alter).*vma_(prev|retiring)_/i', $query->sql)) {
+                $legacyWrites[] = $query->sql;
+            }
+        });
         $cmd = $this->artisan('multi-admin:install', ['--path' => '/desk', '--name' => 'Desk']);
         foreach (['cmsadmin', 'admin'] as $name) {
             $secret = bin2hex(random_bytes(16));
@@ -136,6 +142,26 @@ final class InstallTest extends TestCase
             $this->assertSame($code, DB::table('vma_roles as r')->join('vma_role_users as u', 'u.role_id', '=', 'r.id')->where('account', (string) $id)->value('code'));
         }
         $this->assertDatabaseMissing('vma_role_permissions', ['permission' => 'admin.workspace.read']);
+        $this->assertFalse(Schema::hasTable('vma_dictionary'));
+        $this->assertFalse(Schema::hasColumn('vma_permissions', 'http_method'));
+        $this->assertFalse(Schema::hasColumn('vma_permissions', 'http_path'));
+        $this->assertFalse(Schema::hasColumn('vma_menus', 'icon'));
+        $cleanup = require __DIR__.'/../database/migrations/2027_01_06_000001_remove_unused_catalog_storage.php';
+        $cleanup->down();
+        $this->assertTrue(Schema::hasTable('vma_dictionary'));
+        $this->assertTrue(Schema::hasColumns('vma_permissions', ['http_method', 'http_path']));
+        $menu = DB::table('vma_menus')->firstOrFail();
+        DB::table('vma_menus')->where('id', $menu->id)->update(['icon' => 'custom']);
+        try {
+            $cleanup->up();
+            $this->fail('Populated extension fields must block cleanup.');
+        } catch (\RuntimeException $exception) {
+            $this->assertStringContainsString('vma_menus.icon', $exception->getMessage());
+        }
+        $this->assertTrue(Schema::hasColumn('vma_permissions', 'http_path'));
+        DB::table('vma_menus')->where('id', $menu->id)->update(['icon' => null]);
+        $cleanup->up();
+        $cleanup->up();
         $this->assertDatabaseMissing('vma_menus', ['code' => 'workspace']);
         $this->assertDatabaseMissing('vma_permissions', ['code' => 'workspace.read']);
         $release = new Releases($panel);
@@ -146,6 +172,21 @@ final class InstallTest extends TestCase
         $snapshot = $operator->fresh()->only(['nickname', 'login_white_ip', 'status', 'subject']);
         $hashes = User::pluck('password')->all();
         $this->artisan('multi-admin:install', ['--no-interaction' => true])->assertSuccessful();
+        $this->assertSame([], $legacyWrites);
+        $legacy = ['roles', 'permissions', 'menus', 'user_roles', 'role_permissions', 'role_menus', 'permission_menus'];
+        foreach ($legacy as $name) {
+            $this->assertFalse(Schema::hasTable('vma_prev_'.$name));
+            DB::statement('CREATE TABLE vma_prev_'.$name.' (id INTEGER PRIMARY KEY)');
+        }
+        DB::statement('CREATE TABLE vma_prev_unrelated (id INTEGER PRIMARY KEY)');
+        $retire = require __DIR__.'/../database/migrations/2027_01_07_000001_drop_legacy_access_snapshots.php';
+        $retire->up();
+        $retire->up();
+        $retire->down();
+        foreach ($legacy as $name) {
+            $this->assertFalse(Schema::hasTable('vma_prev_'.$name));
+        }
+        $this->assertTrue(Schema::hasTable('vma_prev_unrelated'));
         $this->assertSame($hashes, User::pluck('password')->all());
         $this->assertSame($snapshot, $operator->fresh()->only(array_keys($snapshot)));
         $this->assertSame('/desk', (new Registry($this->root.'/Panels'))->get('admin')['path']);

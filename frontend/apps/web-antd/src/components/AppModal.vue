@@ -122,35 +122,42 @@ async function close() {
 .app-modal .ant-modal {
     padding-bottom: 0;
 }
+
 .app-modal .ant-modal-content {
     display: flex;
     flex-direction: column;
     max-height: calc(100dvh - 40px);
 }
+
 .app-modal .ant-modal-header,
 .app-modal .ant-modal-footer {
     flex: none;
 }
+
 .app-modal .ant-modal-body {
     min-height: 0;
-    overflow: auto;
     padding: 6px 2px;
+    overflow: auto;
     overflow-wrap: anywhere;
 }
+
 .app-modal-full .ant-modal {
     top: 0;
     max-width: none;
     margin: 0;
 }
+
 .app-modal-full .ant-modal-content {
     height: 100dvh;
     max-height: none;
     border-radius: 0;
 }
+
 @media (max-width: 768px) {
     .app-modal .ant-modal-content {
         padding: 16px;
     }
+
     .app-modal:is(.app-modal-medium, .app-modal-large, .app-modal-wide)
         .ant-modal {
         top: 0;
@@ -158,6 +165,7 @@ async function close() {
         max-width: none;
         margin: 0;
     }
+
     .app-modal:is(.app-modal-medium, .app-modal-large, .app-modal-wide)
         .ant-modal-content {
         height: 100dvh;

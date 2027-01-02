@@ -143,14 +143,32 @@ return new class extends Migration
 
     private function swap(): void
     {
+        $legacy = array_map(fn ($name) => $name === 'role_users' ? 'user_roles' : $name, self::TABLES);
+        $mysql = DB::getDriverName() === 'mysql';
+        // Only populated MySQL upgrades need an atomic exchange. SQLite swaps inside the transaction.
+        $exchange = $mysql && (DB::table('vma_roles')->exists()
+            || DB::table('vma_menus')->where('customized', true)->exists()
+            || DB::table('vma_permissions')->where('customized', true)->exists());
         $pairs = [];
+        if ($exchange) {
+            foreach ($legacy as $name) {
+                $pairs['vma_'.$name] = 'vma_retiring_'.$name;
+            }
+        } else {
+            foreach (array_reverse($legacy) as $name) {
+                Schema::drop('vma_'.$name);
+            }
+        }
         foreach (self::TABLES as $name) {
-            $old = $name === 'role_users' ? 'user_roles' : $name;
-            $pairs['vma_'.$old] = 'vma_prev_'.$old;
             $pairs['vma_next_'.$name] = 'vma_'.$name;
         }
-        if (DB::getDriverName() === 'mysql') {
+        if ($mysql) {
             DB::statement('RENAME TABLE '.implode(', ', array_map(fn ($a, $b) => "$a TO $b", array_keys($pairs), $pairs)));
+            if ($exchange) {
+                foreach (array_reverse($legacy) as $name) {
+                    Schema::drop('vma_retiring_'.$name);
+                }
+            }
 
             return;
         }
@@ -161,22 +179,96 @@ return new class extends Migration
 
     public function down(): void
     {
-
-        foreach (array_reverse(self::TABLES) as $name) {
-            $old = $name === 'role_users' ? 'user_roles' : $name;
-            DB::table('vma_prev_'.$old)->delete();
-        }
+        // Rebuild the older layout only on explicit rollback, using current grants.
+        $this->createRollbackTables();
         foreach (self::TABLES as $name) {
             $old = $name === 'role_users' ? 'user_roles' : $name;
-            $columns = Schema::getColumnListing('vma_prev_'.$old);
-            DB::table('vma_prev_'.$old)->insertUsing($columns, DB::table('vma_'.$name)->select($columns));
+            $table = 'vma_revert_'.$old;
+            $columns = Schema::getColumnListing($table);
+            DB::table($table)->insertUsing($columns, DB::table('vma_'.$name)->select($columns));
         }
         foreach (array_reverse(self::TABLES) as $name) {
             Schema::drop('vma_'.$name);
         }
         foreach (self::TABLES as $name) {
             $old = $name === 'role_users' ? 'user_roles' : $name;
-            Schema::rename('vma_prev_'.$old, 'vma_'.$old);
+            Schema::rename('vma_revert_'.$old, 'vma_'.$old);
         }
+    }
+
+    private function createRollbackTables(): void
+    {
+        Schema::create('vma_revert_roles', function (Blueprint $t) {
+            if (DB::getDriverName() === 'mysql') {
+                $t->collation = 'utf8mb4_0900_bin';
+            }
+            $t->id();
+            $t->string('panel', 48);
+            $t->string('subject', 100);
+            $t->string('code', 80);
+            $t->boolean('active')->default(true);
+            $t->unique(['panel', 'subject', 'code']);
+        });
+        Schema::create('vma_revert_user_roles', function (Blueprint $t) {
+            if (DB::getDriverName() === 'mysql') {
+                $t->collation = 'utf8mb4_0900_bin';
+            }
+            $t->foreignId('role_id')->constrained('vma_revert_roles')->cascadeOnDelete();
+            $t->string('account', 100);
+            $t->primary(['account', 'role_id']);
+        });
+        Schema::create('vma_revert_role_permissions', function (Blueprint $t) {
+            if (DB::getDriverName() === 'mysql') {
+                $t->collation = 'utf8mb4_0900_bin';
+            }
+            $t->foreignId('role_id')->constrained('vma_revert_roles')->cascadeOnDelete();
+            $t->string('permission', 150);
+            $t->primary(['role_id', 'permission']);
+        });
+        Schema::table('vma_revert_roles', function (Blueprint $t) {
+            $t->string('label', 80)->nullable();
+            // Roles provisioned outside the console are sealed by default.
+            $t->json('menu_paths')->nullable();
+            $t->boolean('managed')->default(false);
+        });
+        foreach (['permissions', 'menus'] as $kind) {
+            Schema::create('vma_revert_'.$kind, function (Blueprint $t) {
+                if (DB::getDriverName() === 'mysql') {
+                    $t->collation = 'utf8mb4_0900_bin';
+                }
+                $t->string('panel_id', 48);
+                $t->string('code', 150);
+                $t->string('label');
+                $t->boolean('active')->default(true);
+                $t->integer('position')->default(0);
+                $t->string('parent_key', 100)->nullable();
+                $t->boolean('customized')->default(false);
+                $t->primary(['panel_id', 'code']);
+                $t->foreign('panel_id')->references('panel_id')->on('vma_panels');
+            });
+        }
+        Schema::create('vma_revert_permission_menus', function (Blueprint $t) {
+            if (DB::getDriverName() === 'mysql') {
+                $t->collation = 'utf8mb4_0900_bin';
+            }
+            $t->string('panel_id', 48);
+            $t->string('menu', 150);
+            $t->string('permission', 150);
+            $t->primary(['panel_id', 'menu']);
+            $t->foreign(['panel_id', 'menu'])->references(['panel_id', 'code'])->on('vma_revert_menus');
+            $t->foreign(['panel_id', 'permission'])->references(['panel_id', 'code'])->on('vma_revert_permissions');
+        });
+        Schema::table('vma_revert_roles', fn (Blueprint $t) => $t->unique(['panel', 'id'], 'vma_roles_panel_id_unique'));
+        Schema::create('vma_revert_role_menus', function (Blueprint $t) {
+            if (DB::getDriverName() === 'mysql') {
+                $t->collation = 'utf8mb4_0900_bin';
+            }
+            $t->string('panel_id', 48);
+            $t->unsignedBigInteger('role_id');
+            $t->string('menu', 150);
+            $t->primary(['panel_id', 'role_id', 'menu']);
+            $t->foreign(['panel_id', 'menu'])->references(['panel_id', 'code'])->on('vma_revert_menus');
+            $t->foreign(['panel_id', 'role_id'])->references(['panel', 'id'])->on('vma_revert_roles')->cascadeOnDelete();
+        });
     }
 };
